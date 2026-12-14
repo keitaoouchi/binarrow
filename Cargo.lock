@@ -173,6 +173,8 @@ dependencies = [
 name = "binflow-mysql"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
  "binflow-core",
  "bytes",
  "crc32fast",

@@ -20,6 +20,8 @@ url.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
 mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls-ring", "binlog"] }
 proptest.workspace = true
 tempfile = "3"
