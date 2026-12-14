@@ -13,10 +13,8 @@ mysql_common.workspace = true
 rustls.workspace = true
 rustls-pemfile.workspace = true
 sha2.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
-tokio-util.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
 

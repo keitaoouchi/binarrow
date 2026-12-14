@@ -1,9 +1,32 @@
 from __future__ import annotations
 
 import threading
+from types import TracebackType
+from typing import Protocol
 
-from ._stream import MySQL, Stream
-from ._types import BatchPolicy, CheckpointError, CheckpointStore, FilePosition, Sink, Start, Subscription
+from ._types import BatchPolicy, ChangeSet, CheckpointError, CheckpointStore, FilePosition, Sink, Start, Subscription
+
+
+class _Stream(Protocol):
+    def __enter__(self) -> _Stream: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+    def __next__(self) -> ChangeSet: ...
+    def close(self) -> None: ...
+
+
+class _Source(Protocol):
+    def open(
+        self,
+        subscription: Subscription,
+        *,
+        start: Start,
+        policy: BatchPolicy = ...,
+    ) -> _Stream: ...
 
 
 class Pipeline:
@@ -12,7 +35,7 @@ class Pipeline:
     def __init__(
         self,
         *,
-        source: MySQL,
+        source: _Source,
         subscription: Subscription,
         initial_start: Start,
         sink: Sink,
@@ -23,7 +46,10 @@ class Pipeline:
             raise TypeError("source must provide an open() method")
         if not isinstance(subscription, Subscription):
             raise TypeError("subscription must be a binflow.Subscription")
-        if not isinstance(initial_start, (FilePosition, bytes)):
+        if isinstance(initial_start, bytes):
+            if not initial_start:
+                raise CheckpointError("initial_start checkpoint token must not be empty")
+        elif not isinstance(initial_start, FilePosition):
             raise TypeError("initial_start must be a FilePosition or checkpoint bytes")
         if not callable(getattr(sink, "write", None)):
             raise TypeError("sink must provide a write(changes) method")
@@ -45,7 +71,7 @@ class Pipeline:
         self._started = False
         self._stop_requested = False
         self._in_next = False
-        self._active_stream: Stream | None = None
+        self._active_stream: _Stream | None = None
 
     def run(self) -> None:
         with self._lock:
@@ -86,12 +112,16 @@ class Pipeline:
                     try:
                         changes = next(stream)
                     except StopIteration:
-                        break
-                    finally:
                         with self._lock:
                             self._in_next = False
+                        break
+                    except BaseException:
+                        with self._lock:
+                            self._in_next = False
+                        raise
 
                     with self._lock:
+                        self._in_next = False
                         if self._stop_requested:
                             break
 
@@ -103,7 +133,7 @@ class Pipeline:
                     self._active_stream = None
 
     def stop(self) -> None:
-        stream_to_close: Stream | None = None
+        stream_to_close: _Stream | None = None
         with self._lock:
             self._stop_requested = True
             if self._in_next and self._active_stream is not None:

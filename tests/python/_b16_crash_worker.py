@@ -7,18 +7,10 @@ import sys
 import threading
 
 import binflow as bf
+from binflow._sinks_reader import MANIFEST_FILENAME
 from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import MANIFEST_FILENAME, ParquetSink
-
-
-def _has_marker_row(changes: bf.ChangeSet, target_marker_id: int) -> bool:
-    for b in changes.batches:
-        if b.table == "orders":
-            for row in b.data.to_pylist():
-                after = row["after"]
-                if after is not None and after["id"] == target_marker_id:
-                    return True
-    return False
+from binflow.sinks import ParquetSink
+from mysql_harness import has_marker_row
 
 
 def main() -> None:
@@ -33,7 +25,7 @@ def main() -> None:
     cp_key: str = cfg.get("cp_key", "e2e")
     target_rows: int = cfg["target_rows"]
     target_transactions: int = cfg["target_transactions"]
-    crash_mode: str = cfg["crash_mode"]  # none | before_write | mid_staging | after_write_before_save | lost_save_ack | after_rotate_save
+    crash_mode: str = cfg["crash_mode"]  # none | before_write | mid_staging | after_write_before_save | lost_save_ack
     crash_after_writes: int = cfg.get("crash_after_writes", 1)
     stop_marker_id: int = cfg["stop_marker_id"]
 
@@ -72,7 +64,7 @@ def main() -> None:
                 os._exit(77)
             real_sink.write(changes)
             write_counter += 1
-            if crash_mode == "none" and _has_marker_row(changes, stop_marker_id):
+            if crash_mode == "none" and has_marker_row(changes, "orders", stop_marker_id):
                 # Schedule stop from another thread or right after returning from write -> save still runs!
                 threading.Thread(target=pipe_holder["pipe"].stop, daemon=True).start()
 
@@ -82,8 +74,6 @@ def main() -> None:
 
         def save(self, token: bytes, /) -> None:
             if crash_mode == "after_write_before_save" and write_counter >= crash_after_writes:
-                os._exit(77)
-            if crash_mode == "after_rotate_save" and write_counter >= crash_after_writes:
                 os._exit(77)
             real_cp.save(token)
             if crash_mode == "lost_save_ack" and write_counter >= crash_after_writes:

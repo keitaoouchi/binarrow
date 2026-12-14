@@ -14,7 +14,11 @@ use binflow_core::{
     BatchPolicy, BinflowError, CoreChangeSet, FilePosition, Subscription, TransactionTracker,
 };
 use binflow_mysql::{LiveBinlogStream, LiveConfig, LiveStart};
-use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyDict};
+use pyo3::{
+    exceptions::{PyRuntimeError, PyTypeError},
+    prelude::*,
+    types::{PyBytes, PyDict},
+};
 use tokio::sync::{watch, Notify};
 
 use crate::{changeset_to_py, map_binflow_err, parse_batch_policy, parse_subscription_dict};
@@ -28,6 +32,7 @@ struct SharedState {
 struct SlotState {
     demand: bool,
     closed: bool,
+    terminated: bool,
     delivery: Option<Result<Option<CoreChangeSet>, BinflowError>>,
 }
 
@@ -36,6 +41,19 @@ struct InNextGuard<'a>(&'a AtomicBool);
 impl Drop for InNextGuard<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
+    }
+}
+
+struct WorkerExitGuard(Arc<SharedState>);
+
+impl Drop for WorkerExitGuard {
+    fn drop(&mut self) {
+        {
+            let mut slot = self.0.mu.lock().unwrap_or_else(|e| e.into_inner());
+            slot.terminated = true;
+            slot.demand = false;
+        }
+        self.0.py_cv.notify_all();
     }
 }
 
@@ -50,19 +68,14 @@ pub struct NativeStream {
 
 impl Drop for NativeStream {
     fn drop(&mut self) {
-        self.signal_close();
-        if let Ok(mut guard) = self.worker.lock() {
-            if let Some(handle) = guard.take() {
-                let _ = handle.join();
-            }
-        }
+        self.join_worker(None);
     }
 }
 
 impl NativeStream {
     fn signal_close(&self) {
         {
-            let mut slot = self.shared.mu.lock().expect("stream mutex poisoned");
+            let mut slot = self.shared.mu.lock().unwrap_or_else(|e| e.into_inner());
             slot.closed = true;
             slot.demand = false;
             slot.delivery = None;
@@ -70,6 +83,31 @@ impl NativeStream {
         let _ = self.close_tx.send(true);
         self.shared.demand_notify.notify_one();
         self.shared.py_cv.notify_all();
+    }
+
+    fn join_worker(&self, py: Option<Python<'_>>) {
+        self.signal_close();
+        let mut handle = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(h) = handle.take() else {
+            return;
+        };
+        if let Some(py) = py {
+            py.detach(move || {
+                let _ = h.join();
+            });
+            return;
+        }
+        let mut slot = Some(h);
+        Python::try_attach(|attached| {
+            if let Some(h) = slot.take() {
+                attached.detach(move || {
+                    let _ = h.join();
+                });
+            }
+        });
+        if let Some(h) = slot.take() {
+            let _ = h.join();
+        }
     }
 }
 
@@ -87,7 +125,7 @@ impl NativeStream {
 
         let shared = Arc::clone(&self.shared);
         let result = py.detach(move || -> Result<Option<CoreChangeSet>, BinflowError> {
-            let mut slot = shared.mu.lock().expect("stream mutex poisoned");
+            let mut slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if slot.closed {
                     return Ok(None);
@@ -95,11 +133,14 @@ impl NativeStream {
                 if let Some(delivery) = slot.delivery.take() {
                     return delivery;
                 }
+                if slot.terminated {
+                    return Ok(None);
+                }
                 if !slot.demand {
                     slot.demand = true;
                     shared.demand_notify.notify_one();
                 }
-                slot = shared.py_cv.wait(slot).expect("stream mutex poisoned");
+                slot = shared.py_cv.wait(slot).unwrap_or_else(|e| e.into_inner());
             }
         });
 
@@ -112,14 +153,32 @@ impl NativeStream {
 
     /// Idempotently closes the stream, waking any blocked `next()` call and joining the worker.
     fn close(&self, py: Python<'_>) {
-        self.signal_close();
-        let handle = self.worker.lock().expect("worker mutex poisoned").take();
-        if let Some(h) = handle {
-            py.detach(move || {
-                let _ = h.join();
-            });
-        }
+        self.join_worker(Some(py));
     }
+}
+
+fn parse_live_start(py: Python<'_>, start: &Bound<'_, PyAny>) -> PyResult<LiveStart> {
+    if let Ok(py_bytes) = start.cast::<PyBytes>() {
+        let bytes = py_bytes.as_bytes();
+        if bytes.is_empty() {
+            return Err(map_binflow_err(
+                py,
+                BinflowError::CheckpointError("checkpoint token must not be empty".into()),
+            ));
+        }
+        return Ok(LiveStart::Resume(bytes.to_vec()));
+    }
+    let types_mod = PyModule::import(py, "binflow._types")?;
+    let fp_cls = types_mod.getattr("FilePosition")?;
+    if start.is_instance(&fp_cls)? {
+        let filename: String = start.getattr("filename")?.extract()?;
+        let pos: u64 = start.getattr("position")?.extract()?;
+        let fp = FilePosition::new(filename, pos).map_err(|e| map_binflow_err(py, e))?;
+        return Ok(LiveStart::Initial(fp));
+    }
+    Err(PyTypeError::new_err(
+        "start must be a binflow.FilePosition or non-empty checkpoint bytes",
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,9 +189,7 @@ impl NativeStream {
     log_epoch,
     tls_ca,
     tables,
-    start_filename,
-    start_position,
-    start_token,
+    start,
     policy=None
 ))]
 pub(crate) fn _open_mysql_stream(
@@ -142,28 +199,12 @@ pub(crate) fn _open_mysql_stream(
     log_epoch: String,
     tls_ca: Option<String>,
     tables: &Bound<'_, PyDict>,
-    start_filename: Option<String>,
-    start_position: Option<u64>,
-    start_token: Option<&[u8]>,
+    start: &Bound<'_, PyAny>,
     policy: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<NativeStream> {
     let subscription = parse_subscription_dict(tables)?;
     let policy = parse_batch_policy(py, policy)?;
-
-    let live_start = match (start_filename, start_position, start_token) {
-        (Some(filename), Some(pos), None) => LiveStart::Initial(
-            FilePosition::new(filename, pos).map_err(|e| map_binflow_err(py, e))?,
-        ),
-        (None, None, Some(tok)) => LiveStart::Resume(tok.to_vec()),
-        _ => {
-            return Err(map_binflow_err(
-                py,
-                BinflowError::CheckpointError(
-                    "invalid start specification: expected FilePosition or token bytes".into(),
-                ),
-            ));
-        }
-    };
+    let live_start = parse_live_start(py, start)?;
 
     let config = LiveConfig {
         dsn,
@@ -177,6 +218,7 @@ pub(crate) fn _open_mysql_stream(
         mu: Mutex::new(SlotState {
             demand: false,
             closed: false,
+            terminated: false,
             delivery: None,
         }),
         py_cv: Condvar::new(),
@@ -234,6 +276,8 @@ fn run_worker_thread(
     mut close_rx: watch::Receiver<bool>,
     ready_tx: mpsc::SyncSender<Result<(), BinflowError>>,
 ) {
+    let _exit_guard = WorkerExitGuard(Arc::clone(&shared));
+
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -260,7 +304,7 @@ fn run_worker_thread(
             Ok::<_, BinflowError>((live, tracker))
         };
 
-        let (mut live, mut tracker) = match connect_fut.await {
+        let (live, tracker) = match connect_fut.await {
             Ok(pair) => {
                 let _ = ready_tx.send(Ok(()));
                 pair
@@ -271,136 +315,22 @@ fn run_worker_thread(
             }
         };
 
-        let mut linger_deadline: Option<tokio::time::Instant> = None;
-        let linger_dur = Duration::from_millis(policy.linger_ms);
-        let mut eof_reached = false;
+        let mut pump = StreamPump {
+            live,
+            tracker,
+            linger_dur: Duration::from_millis(policy.linger_ms),
+            linger_deadline: None,
+            eof_reached: false,
+        };
 
-        loop {
-            if !wait_for_demand(&shared, &mut close_rx).await {
+        while wait_for_demand(&shared, &mut close_rx).await {
+            let Some(item) = pump.next_item(&mut close_rx).await else {
                 return;
-            }
-
-            if let Some(cs) = tracker.pop_ready() {
-                if !tracker.has_pending_committed() {
-                    linger_deadline = None;
-                }
-                deliver(&shared, Ok(Some(cs)));
-                continue;
-            }
-
-            if eof_reached {
-                deliver(&shared, Ok(None));
+            };
+            let terminal = matches!(item, Ok(None) | Err(_));
+            deliver(&shared, item);
+            if terminal {
                 return;
-            }
-
-            if tracker.has_pending_committed() && policy.linger_ms == 0 {
-                match tracker.flush() {
-                    Ok(Some(cs)) => {
-                        linger_deadline = None;
-                        deliver(&shared, Ok(Some(cs)));
-                        continue;
-                    }
-                    Ok(None) => linger_deadline = None,
-                    Err(err) => {
-                        deliver(&shared, Err(err));
-                        return;
-                    }
-                }
-            }
-
-            // Pull live events until a ChangeSet seals, linger_ms expires, EOF, error, or close.
-            loop {
-                if *close_rx.borrow() {
-                    return;
-                }
-                if let Some(cs) = tracker.pop_ready() {
-                    if !tracker.has_pending_committed() {
-                        linger_deadline = None;
-                    }
-                    deliver(&shared, Ok(Some(cs)));
-                    break;
-                }
-
-                let ev_or_linger = match linger_deadline {
-                    Some(deadline) => {
-                        tokio::select! {
-                            biased;
-                            _ = close_rx.changed() => return,
-                            _ = tokio::time::sleep_until(deadline) => StepOutcome::LingerExpired,
-                            res = live.next_event() => StepOutcome::Event(res),
-                        }
-                    }
-                    None => {
-                        tokio::select! {
-                            biased;
-                            _ = close_rx.changed() => return,
-                            res = live.next_event() => StepOutcome::Event(res),
-                        }
-                    }
-                };
-
-                match ev_or_linger {
-                    StepOutcome::LingerExpired => {
-                        linger_deadline = None;
-                        match tracker.flush() {
-                            Ok(Some(cs)) => {
-                                deliver(&shared, Ok(Some(cs)));
-                                break;
-                            }
-                            Ok(None) => {}
-                            Err(err) => {
-                                deliver(&shared, Err(err));
-                                return;
-                            }
-                        }
-                    }
-                    StepOutcome::Event(Err(err)) => {
-                        deliver(&shared, Err(err));
-                        return;
-                    }
-                    StepOutcome::Event(Ok(None)) => {
-                        linger_deadline = None;
-                        if let Err(err) = tracker.finish_eof() {
-                            deliver(&shared, Err(err));
-                            return;
-                        }
-                        eof_reached = true;
-                        if let Some(cs) = tracker.pop_ready() {
-                            deliver(&shared, Ok(Some(cs)));
-                        } else {
-                            deliver(&shared, Ok(None));
-                            return;
-                        }
-                        break;
-                    }
-                    StepOutcome::Event(Ok(Some(ev))) => {
-                        let had_pending = tracker.has_pending_committed();
-                        if let Err(err) = tracker.push_event(ev) {
-                            deliver(&shared, Err(err));
-                            return;
-                        }
-                        let has_pending = tracker.has_pending_committed();
-                        if !has_pending {
-                            linger_deadline = None;
-                        } else if !had_pending && linger_deadline.is_none() {
-                            if policy.linger_ms == 0 {
-                                match tracker.flush() {
-                                    Ok(Some(cs)) => {
-                                        deliver(&shared, Ok(Some(cs)));
-                                        break;
-                                    }
-                                    Ok(None) => {}
-                                    Err(err) => {
-                                        deliver(&shared, Err(err));
-                                        return;
-                                    }
-                                }
-                            } else {
-                                linger_deadline = Some(tokio::time::Instant::now() + linger_dur);
-                            }
-                        }
-                    }
-                }
             }
         }
     });
@@ -411,6 +341,103 @@ enum StepOutcome {
     Event(Result<Option<binflow_core::VerifiedEvent>, BinflowError>),
 }
 
+struct StreamPump {
+    live: LiveBinlogStream,
+    tracker: TransactionTracker,
+    linger_dur: Duration,
+    linger_deadline: Option<tokio::time::Instant>,
+    eof_reached: bool,
+}
+
+impl StreamPump {
+    fn pop_ready_and_update_linger(&mut self) -> Option<CoreChangeSet> {
+        let cs = self.tracker.pop_ready()?;
+        if !self.tracker.has_pending_committed() {
+            self.linger_deadline = None;
+        }
+        Some(cs)
+    }
+
+    fn flush_pending(&mut self) -> Result<Option<CoreChangeSet>, BinflowError> {
+        self.linger_deadline = None;
+        self.tracker.flush()
+    }
+
+    async fn next_step(&mut self, close_rx: &mut watch::Receiver<bool>) -> Option<StepOutcome> {
+        if let Some(deadline) = self.linger_deadline {
+            tokio::select! {
+                biased;
+                _ = close_rx.changed() => None,
+                _ = tokio::time::sleep_until(deadline) => Some(StepOutcome::LingerExpired),
+                res = self.live.next_event() => Some(StepOutcome::Event(res)),
+            }
+        } else {
+            tokio::select! {
+                biased;
+                _ = close_rx.changed() => None,
+                res = self.live.next_event() => Some(StepOutcome::Event(res)),
+            }
+        }
+    }
+
+    async fn next_item(
+        &mut self,
+        close_rx: &mut watch::Receiver<bool>,
+    ) -> Option<Result<Option<CoreChangeSet>, BinflowError>> {
+        loop {
+            if *close_rx.borrow() {
+                return None;
+            }
+            if let Some(cs) = self.pop_ready_and_update_linger() {
+                return Some(Ok(Some(cs)));
+            }
+            if self.eof_reached {
+                return Some(Ok(None));
+            }
+            if self.tracker.has_pending_committed() && self.linger_dur.is_zero() {
+                match self.flush_pending() {
+                    Ok(Some(cs)) => return Some(Ok(Some(cs))),
+                    Ok(None) => {}
+                    Err(err) => return Some(Err(err)),
+                }
+            }
+
+            let step = self.next_step(close_rx).await?;
+            match step {
+                StepOutcome::LingerExpired => match self.flush_pending() {
+                    Ok(Some(cs)) => return Some(Ok(Some(cs))),
+                    Ok(None) => {}
+                    Err(err) => return Some(Err(err)),
+                },
+                StepOutcome::Event(Err(err)) => return Some(Err(err)),
+                StepOutcome::Event(Ok(None)) => {
+                    self.linger_deadline = None;
+                    if let Err(err) = self.tracker.finish_eof() {
+                        return Some(Err(err));
+                    }
+                    self.eof_reached = true;
+                    return Some(Ok(self.pop_ready_and_update_linger()));
+                }
+                StepOutcome::Event(Ok(Some(ev))) => {
+                    let had_pending = self.tracker.has_pending_committed();
+                    if let Err(err) = self.tracker.push_event(ev) {
+                        return Some(Err(err));
+                    }
+                    let has_pending = self.tracker.has_pending_committed();
+                    if !has_pending {
+                        self.linger_deadline = None;
+                    } else if !had_pending
+                        && self.linger_deadline.is_none()
+                        && !self.linger_dur.is_zero()
+                    {
+                        self.linger_deadline = Some(tokio::time::Instant::now() + self.linger_dur);
+                    }
+                }
+            }
+        }
+    }
+}
+
 async fn wait_for_demand(shared: &Arc<SharedState>, close_rx: &mut watch::Receiver<bool>) -> bool {
     loop {
         if *close_rx.borrow() {
@@ -419,7 +446,7 @@ async fn wait_for_demand(shared: &Arc<SharedState>, close_rx: &mut watch::Receiv
         let notified = shared.demand_notify.notified();
         tokio::pin!(notified);
         {
-            let slot = shared.mu.lock().expect("stream mutex poisoned");
+            let slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
             if slot.closed {
                 return false;
             }
@@ -437,7 +464,7 @@ async fn wait_for_demand(shared: &Arc<SharedState>, close_rx: &mut watch::Receiv
 
 fn deliver(shared: &Arc<SharedState>, item: Result<Option<CoreChangeSet>, BinflowError>) {
     {
-        let mut slot = shared.mu.lock().expect("stream mutex poisoned");
+        let mut slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
         if slot.closed {
             return;
         }

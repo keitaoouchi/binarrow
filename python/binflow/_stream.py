@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from types import TracebackType
 
 from . import _native
-from ._types import BatchPolicy, ChangeSet, FilePosition, Start, Subscription
+from ._types import BatchPolicy, ChangeSet, CheckpointError, FilePosition, Start, Subscription
 
 
 class Stream(Iterator[ChangeSet]):
@@ -78,30 +78,19 @@ class MySQL:
             raise TypeError("subscription must be a binflow.Subscription")
         if not isinstance(policy, BatchPolicy):
             raise TypeError("policy must be a binflow.BatchPolicy")
-        if isinstance(start, FilePosition):
-            inner = _native._open_mysql_stream(
-                self._dsn,
-                self._server_id,
-                self._log_epoch,
-                self._tls_ca,
-                subscription.tables,
-                start.filename,
-                start.position,
-                None,
-                policy,
-            )
-        elif isinstance(start, bytes):
-            inner = _native._open_mysql_stream(
-                self._dsn,
-                self._server_id,
-                self._log_epoch,
-                self._tls_ca,
-                subscription.tables,
-                None,
-                None,
-                start,
-                policy,
-            )
-        else:
+        if isinstance(start, bytes):
+            if not start:
+                raise CheckpointError("checkpoint token must not be empty")
+        elif not isinstance(start, FilePosition):
             raise TypeError("start must be a FilePosition or checkpoint bytes")
+
+        inner = _native._open_mysql_stream(
+            self._dsn,
+            self._server_id,
+            self._log_epoch,
+            self._tls_ca,
+            subscription.tables,
+            start,
+            policy,
+        )
         return Stream(inner)

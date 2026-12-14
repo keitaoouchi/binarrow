@@ -902,26 +902,46 @@ pub struct ParsedRowsEvent<'a> {
     pub rows_data: &'a [u8],
 }
 
-fn read_lenenc_u64(cursor: &mut RowCursor<'_>) -> Result<u64, BinflowError> {
-    let prefix = cursor.take_u8()?;
-    match prefix {
-        0..=0xfa => Ok(u64::from(prefix)),
+/// Decodes a MySQL length-encoded integer slice (`lenenc_int`), returning `(value, remaining)`.
+pub fn decode_lenenc_u64(input: &[u8]) -> Result<(u64, &[u8]), BinflowError> {
+    let Some((&first, rest)) = input.split_first() else {
+        return Err(BinflowError::InvalidEvent(
+            "unexpected EOF decoding length-encoded integer".into(),
+        ));
+    };
+    let take_arr = |n: usize, name: &str| -> Result<(&[u8], &[u8]), BinflowError> {
+        rest.split_at_checked(n).ok_or_else(|| {
+            BinflowError::InvalidEvent(format!(
+                "truncated {name} length-encoded integer: need {n} bytes, remaining {}",
+                rest.len()
+            ))
+        })
+    };
+    match first {
+        0..=0xfa => Ok((u64::from(first), rest)),
         0xfc => {
-            let b = cursor.take_arr::<2>()?;
-            Ok(u64::from(u16::from_le_bytes(b)))
+            let (b, tail) = take_arr(2, "u16")?;
+            Ok((u64::from(u16::from_le_bytes([b[0], b[1]])), tail))
         }
         0xfd => {
-            let b = cursor.take_arr::<3>()?;
-            Ok(u64::from(u32::from_le_bytes([b[0], b[1], b[2], 0])))
+            let (b, tail) = take_arr(3, "u24")?;
+            Ok((u64::from(u32::from_le_bytes([b[0], b[1], b[2], 0])), tail))
         }
         0xfe => {
-            let b = cursor.take_arr::<8>()?;
-            Ok(u64::from_le_bytes(b))
+            let (b, tail) = take_arr(8, "u64")?;
+            let arr: [u8; 8] = b.try_into().expect("8-byte slice");
+            Ok((u64::from_le_bytes(arr), tail))
         }
         other => Err(BinflowError::InvalidEvent(format!(
             "invalid length-encoded integer prefix 0x{other:02x}"
         ))),
     }
+}
+
+fn read_lenenc_u64(cursor: &mut RowCursor<'_>) -> Result<u64, BinflowError> {
+    let (val, tail) = decode_lenenc_u64(cursor.rest)?;
+    cursor.rest = tail;
+    Ok(val)
 }
 
 fn bitmap_all_set(bitmap: &[u8], num_columns: usize) -> bool {

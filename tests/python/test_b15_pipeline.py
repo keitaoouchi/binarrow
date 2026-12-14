@@ -349,3 +349,16 @@ def test_b15_stop_semantics_idle_next_and_inflight_write() -> None:
     assert t4 == []
     with pytest.raises(RuntimeError):
         pipe4.run()
+
+
+def test_b15_rejects_empty_initial_start_bytes() -> None:
+    sub = bf.Subscription(tables={"shop.orders": None})
+    trace: list[str] = []
+    with pytest.raises(bf.CheckpointError, match="empty"):
+        bf.Pipeline(
+            source=FakeSource(trace, lambda: FakeStream(trace, [])),  # type: ignore[arg-type]
+            subscription=sub,
+            initial_start=b"",
+            sink=PositionalSink(trace),
+            checkpoint=PositionalCheckpointStore(trace),
+        )

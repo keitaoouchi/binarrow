@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 from contextlib import closing, suppress
-import errno
 import os
 from os import PathLike
 from pathlib import Path
 import sqlite3
 import stat
 import struct
-import tempfile
 import zlib
 
+from ._fs import atomic_write_bytes, coerce_non_empty_path
 from ._types import CheckpointError
 
 _SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -24,15 +23,6 @@ _FILE_CRC_STRUCT = struct.Struct(">I")
 _MAX_U32 = 0xFFFFFFFF
 
 
-def _coerce_path(path: str | PathLike[str]) -> Path:
-    raw = os.fspath(path)
-    if not isinstance(raw, str):
-        raise TypeError("path must be a str or PathLike[str]")
-    if not raw:
-        raise ValueError("path must not be empty")
-    return Path(raw)
-
-
 def _validate_checkpoint_bytes(checkpoint: bytes) -> bytes:
     if not isinstance(checkpoint, bytes):
         raise TypeError("checkpoint must be bytes")
@@ -42,11 +32,32 @@ def _validate_checkpoint_bytes(checkpoint: bytes) -> bytes:
 
 
 def _sqlite_crc32(key: str, token: bytes) -> int:
-    key_bytes = key.encode("utf-8")
+    try:
+        key_bytes = key.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("checkpoint key must be valid UTF-8") from exc
+    if len(key_bytes) > _MAX_U32 or len(token) > _MAX_U32:
+        raise CheckpointError("checkpoint key or payload exceeds u32 length limit")
     crc = zlib.crc32(struct.pack(">I", len(key_bytes)))
     crc = zlib.crc32(key_bytes, crc)
     crc = zlib.crc32(struct.pack(">I", len(token)), crc)
     return zlib.crc32(token, crc) & _MAX_U32
+
+
+def _verify_sqlite_header(path: Path, size: int) -> None:
+    if size == 0:
+        # Allow recovery only when a rollback hot journal remains from an
+        # interrupted initial database creation.
+        if not Path(f"{path}-journal").exists():
+            raise CheckpointError(f"checkpoint database file is empty: {path}")
+        return
+    try:
+        with open(path, "rb") as fh:
+            header = fh.read(_SQLITE_HEADER_LEN)
+    except OSError as exc:
+        raise CheckpointError(f"cannot read checkpoint database {path}: {exc}") from exc
+    if len(header) < _SQLITE_HEADER_LEN or not header.startswith(_SQLITE_MAGIC):
+        raise CheckpointError(f"invalid SQLite checkpoint database header: {path}")
 
 
 def _decode_file_frame(raw: bytes, path: Path) -> bytes:
@@ -75,30 +86,6 @@ def _decode_file_frame(raw: bytes, path: Path) -> bytes:
     return raw[_FILE_HEADER_STRUCT.size : payload_end]
 
 
-def _fsync_directory(directory: Path) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    try:
-        dir_fd = os.open(directory, flags)
-    except OSError as exc:
-        if exc.errno in (
-            errno.EACCES,
-            errno.EINVAL,
-            errno.EISDIR,
-            errno.ENOTSUP,
-            errno.EOPNOTSUPP,
-            errno.EPERM,
-        ):
-            return
-        raise
-    try:
-        os.fsync(dir_fd)
-    except OSError as exc:
-        if exc.errno not in (errno.EINVAL, errno.EBADF, errno.ENOTSUP, errno.EOPNOTSUPP):
-            raise
-    finally:
-        os.close(dir_fd)
-
-
 class SQLiteStore:
     """SQLite-backed checkpoint store keyed by subscription name.
 
@@ -109,7 +96,7 @@ class SQLiteStore:
     """
 
     def __init__(self, path: str | PathLike[str], *, key: str) -> None:
-        self._path = _coerce_path(path)
+        self._path = coerce_non_empty_path(path, label="path")
         if not isinstance(key, str):
             raise TypeError("key must be a str")
         if not key:
@@ -127,24 +114,11 @@ class SQLiteStore:
         if not stat.S_ISREG(st.st_mode):
             raise CheckpointError(f"checkpoint database path is not a regular file: {self._path}")
 
-        if st.st_size == 0:
-            # Allow recovery only when a rollback hot journal remains from an
-            # interrupted initial database creation.
-            if not Path(f"{self._path}-journal").exists():
-                raise CheckpointError(f"checkpoint database file is empty: {self._path}")
-        else:
-            try:
-                with open(self._path, "rb") as fh:
-                    header = fh.read(_SQLITE_HEADER_LEN)
-            except OSError as exc:
-                raise CheckpointError(
-                    f"cannot read checkpoint database {self._path}: {exc}"
-                ) from exc
-            if len(header) < _SQLITE_HEADER_LEN or not header.startswith(_SQLITE_MAGIC):
-                raise CheckpointError(f"invalid SQLite checkpoint database header: {self._path}")
+        _verify_sqlite_header(self._path, st.st_size)
 
         try:
             with closing(sqlite3.connect(self._path, timeout=5.0, isolation_level=None)) as conn:
+                conn.execute("BEGIN DEFERRED")
                 qc_rows = conn.execute("PRAGMA quick_check").fetchall()
                 if qc_rows != [("ok",)]:
                     raise CheckpointError(
@@ -159,6 +133,7 @@ class SQLiteStore:
                 }
                 if _SQLITE_TABLE not in tables:
                     if not tables:
+                        conn.execute("ROLLBACK")
                         return None
                     raise CheckpointError(
                         f"SQLite database {self._path} is missing {_SQLITE_TABLE!r} table"
@@ -176,6 +151,7 @@ class SQLiteStore:
                     f"SELECT crc32 FROM {_SQLITE_META_TABLE} WHERE key = ?",
                     (self._key,),
                 ).fetchone()
+                conn.execute("ROLLBACK")
         except CheckpointError:
             raise
         except sqlite3.Error as exc:
@@ -217,6 +193,8 @@ class SQLiteStore:
             conn = sqlite3.connect(self._path, timeout=5.0, isolation_level=None)
             conn.execute("PRAGMA journal_mode = DELETE")
             conn.execute("PRAGMA synchronous = FULL")
+            conn.execute("BEGIN IMMEDIATE")
+            in_tx = True
             conn.execute(
                 f"CREATE TABLE IF NOT EXISTS {_SQLITE_TABLE} "
                 "(key TEXT PRIMARY KEY, token BLOB NOT NULL)"
@@ -225,8 +203,6 @@ class SQLiteStore:
                 f"CREATE TABLE IF NOT EXISTS {_SQLITE_META_TABLE} "
                 "(key TEXT PRIMARY KEY, crc32 INTEGER NOT NULL)"
             )
-            conn.execute("BEGIN IMMEDIATE")
-            in_tx = True
             conn.execute(
                 f"INSERT INTO {_SQLITE_TABLE} (key, token) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET token = excluded.token",
@@ -260,7 +236,7 @@ class FileStore:
     """
 
     def __init__(self, path: str | PathLike[str]) -> None:
-        self._path = _coerce_path(path)
+        self._path = coerce_non_empty_path(path, label="path")
 
     def load(self) -> bytes | None:
         try:
@@ -292,31 +268,10 @@ class FileStore:
         crc_val = zlib.crc32(token, zlib.crc32(header)) & _MAX_U32
         frame = header + token + _FILE_CRC_STRUCT.pack(crc_val)
 
-        parent = self._path.parent
-        tmp_path: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=parent,
-                prefix=f".{self._path.name[:64]}.",
-                suffix=".tmp",
-                delete=False,
-            ) as tmp_file:
-                tmp_path = Path(tmp_file.name)
-                tmp_file.write(frame)
-                tmp_file.flush()
-                os.fsync(tmp_file.fileno())
-            os.replace(tmp_path, self._path)
-            tmp_path = None
-            _fsync_directory(parent)
-        except CheckpointError:
-            raise
+            atomic_write_bytes(self._path, frame)
         except OSError as exc:
             raise CheckpointError(f"failed to save checkpoint file {self._path}: {exc}") from exc
-        finally:
-            if tmp_path is not None:
-                with suppress(OSError):
-                    os.unlink(tmp_path)
 
 
 __all__ = ["FileStore", "SQLiteStore"]

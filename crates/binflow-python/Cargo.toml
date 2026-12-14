@@ -22,4 +22,3 @@ binflow-core = { path = "../binflow-core" }
 binflow-mysql = { path = "../binflow-mysql" }
 pyo3.workspace = true
 tokio.workspace = true
-tokio-util.workspace = true

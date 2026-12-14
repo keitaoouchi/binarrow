@@ -16,10 +16,10 @@ pub use changeset::{
 pub use tracker::TransactionTracker;
 
 pub use decode::{
-    compile_table_action, decode_rows_into_builder, parse_rows_event, parse_table_map, ColumnOp,
-    ColumnSchema, DecodePlan, ParsedRowsEvent, RowImageBuilder, RowsOp, SupportedColType,
-    TableAction, TableBatchBuilder, TableSchema, TypedColumnBuilder, WireLayout, OP_DELETE,
-    OP_INSERT, OP_UPDATE,
+    compile_table_action, decode_lenenc_u64, decode_rows_into_builder, parse_rows_event,
+    parse_table_map, ColumnOp, ColumnSchema, DecodePlan, ParsedRowsEvent, RowImageBuilder, RowsOp,
+    SupportedColType, TableAction, TableBatchBuilder, TableSchema, TypedColumnBuilder, WireLayout,
+    OP_DELETE, OP_INSERT, OP_UPDATE,
 };
 pub use error::BinflowError;
 pub use event::{
@@ -27,8 +27,8 @@ pub use event::{
     BINLOG_HEADER_LEN, LOG_EVENT_BINLOG_IN_USE_F, TRANSACTION_PAYLOAD_EVENT_TYPE,
 };
 pub use position::{
-    BoundaryKind, ColumnSelection, FilePosition, PhysicalPosition, Subscription, TokenV1,
-    BINLOG_START_POSITION,
+    validate_binlog_filename, validate_non_empty_epoch, BoundaryKind, ColumnSelection,
+    FilePosition, PhysicalPosition, Subscription, TokenV1, BINLOG_START_POSITION,
 };
 
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");

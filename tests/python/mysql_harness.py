@@ -8,6 +8,8 @@ import tempfile
 import time
 from types import TracebackType
 
+import binflow as bf
+
 
 def _pick_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -95,6 +97,13 @@ class DockerMySQL:
             """
             CREATE USER IF NOT EXISTS 'repl'@'%' IDENTIFIED WITH caching_sha2_password BY 'secret_pw_99';
             GRANT REPLICATION SLAVE, REPLICATION CLIENT, SELECT ON *.* TO 'repl'@'%';
+            """
+        )
+        return self
+
+    def init_shop_events(self) -> None:
+        self.exec_sql(
+            """
             CREATE DATABASE IF NOT EXISTS shop;
             CREATE TABLE IF NOT EXISTS shop.events (
                 id INT UNSIGNED PRIMARY KEY,
@@ -104,7 +113,6 @@ class DockerMySQL:
             FLUSH BINARY LOGS;
             """
         )
-        return self
 
     def __exit__(
         self,
@@ -163,3 +171,31 @@ class DockerMySQL:
             parts = line.split("\t")
             logs.append((parts[0], int(parts[1])))
         return logs
+
+
+def has_marker_row(changes: bf.ChangeSet, table: str, marker_id: int) -> bool:
+    for b in changes.batches:
+        if b.table == table:
+            for row in b.data.to_pylist():
+                after = row["after"]
+                if after is not None and after["id"] == marker_id:
+                    return True
+    return False
+
+
+def collect_stream_until_marker(
+    source: bf.MySQL,
+    subscription: bf.Subscription,
+    *,
+    start: bf.Start,
+    policy: bf.BatchPolicy,
+    table: str = "orders",
+    marker_id: int = 9999,
+) -> list[bf.ChangeSet]:
+    collected: list[bf.ChangeSet] = []
+    with source.open(subscription, start=start, policy=policy) as stream:
+        for cs in stream:
+            collected.append(cs)
+            if has_marker_row(cs, table, marker_id):
+                break
+    return collected

@@ -158,10 +158,8 @@ dependencies = [
  "rustls-pemfile",
  "sha2",
  "tempfile",
- "thiserror",
  "tokio",
  "tokio-rustls",
- "tokio-util",
  "url",
  "webpki-roots",
 ]
@@ -178,7 +176,6 @@ dependencies = [
  "binflow-mysql",
  "pyo3",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]

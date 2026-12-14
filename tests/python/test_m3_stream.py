@@ -1,19 +1,14 @@
 from __future__ import annotations
 
 import gc
-import pathlib
-import sys
 import threading
 import time
 
 import pytest
 
+import oracle
 import binflow as bf
 from mysql_harness import DockerMySQL
-
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "docs" / "binflow-handoff" / "validation"))
-import oracle  # noqa: E402
 
 
 @pytest.mark.parametrize("image", ["mysql:8.0", "mysql:8.4"])
@@ -21,8 +16,17 @@ def test_m3_stream_live_tls_rotation_resume_17mib_and_concurrency(image: str) ->
     sub = bf.Subscription(tables={"shop.events": None})
 
     with DockerMySQL(image, suffix="m3") as db:
+        db.init_shop_events()
         start_file = db.binary_logs()[-1][0]
         start = bf.FilePosition(start_file, 4)
+
+        with pytest.raises(bf.CheckpointError):
+            bf.MySQL(
+                dsn=db.dsn("localhost"),
+                server_id=500,
+                log_epoch="m3-epoch",
+                tls_ca=str(db.ca_pem),
+            ).open(sub, start=b"")
 
         # 1. Wrong CA -> SourceError without leaking password.
         bad_ca = bf.MySQL(
@@ -81,11 +85,21 @@ def test_m3_stream_live_tls_rotation_resume_17mib_and_concurrency(image: str) ->
             assert rows2[0][1][0][4] == {"id": 2, "tag": "rotated", "data": b"\xca\xfe\xba\xbe"}
             cp_after_2 = cs2.next_checkpoint
 
-            # Verify idempotent close after exiting context manager happens cleanly.
+            # Verify idempotent close and repeated StopIteration calls after close (never hang).
             stream.close()
             stream.close()
-            with pytest.raises(StopIteration):
-                next(stream)
+            for _ in range(3):
+                with pytest.raises(StopIteration):
+                    next(stream)
+
+        # 4b. Terminal worker error does not deadlock subsequent next(stream) calls (Iterator contract).
+        err_policy = bf.BatchPolicy(target_transactions=1, max_builder_bytes=8, linger_ms=50)
+        with src.open(sub, start=start, policy=err_policy) as err_stream:
+            with pytest.raises((bf.TransactionTooLarge, bf.BatchBudgetExceeded)):
+                next(err_stream)
+            for _ in range(3):
+                with pytest.raises(StopIteration):
+                    next(err_stream)
 
         # 5. Resume from checkpoint, test 17 MiB LONGBLOB + zero-copy GC lifetime (F01).
         blob_17m = bytes((i * 31) & 0xFF for i in range(17 * 1024 * 1024))
@@ -132,12 +146,12 @@ def test_m3_stream_live_tls_rotation_resume_17mib_and_concurrency(image: str) ->
             t.start()
             assert blocker_started.wait(timeout=2.0)
 
-            # Give consumer brief moment to enter native py.detach wait, while verifying GIL is free.
-            spins = 0
-            gil_deadline = time.monotonic() + 0.15
-            while time.monotonic() < gil_deadline:
-                spins += 1
-            assert spins > 1000
+            # Allow consumer to enter native py.detach wait and verify Python threads still run GIL-free.
+            gil_ran = threading.Event()
+            gil_probe = threading.Thread(target=gil_ran.set, daemon=True)
+            gil_probe.start()
+            assert gil_ran.wait(timeout=1.0)
+            time.sleep(0.1)
 
             # Concurrent next() from another thread must fail immediately with RuntimeError.
             with pytest.raises(RuntimeError):

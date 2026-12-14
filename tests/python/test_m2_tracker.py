@@ -2,16 +2,14 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
 
 import pytest
 
+import oracle
 import binflow as bf
 from binflow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "docs" / "binflow-handoff" / "validation"))
-import oracle  # noqa: E402
 
 FIXTURE_UUID = b"5ea1f352-f78c-11f1-9303-d26318ae1bcb"
 

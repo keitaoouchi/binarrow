@@ -478,3 +478,43 @@ SQLiteStore(sys.argv[1], key=sys.argv[2]).save(sys.argv[3].encode("ascii"))
     # Subsequent save succeeds cleanly.
     store_main.save(tok2)
     assert SQLiteStore(db_path, key="orders-v1").load() == tok2
+
+
+def test_sqlite_store_atomic_initial_schema_and_key_errors(tmp_path: Path) -> None:
+    db_path = tmp_path / "atomic-init.db"
+    crash_on_second_create = """
+import os
+import sqlite3
+import sys
+from binflow.checkpoint import SQLiteStore
+
+orig_connect = sqlite3.connect
+
+class CrashBeforeSecondTableConn:
+    def __init__(self, inner: sqlite3.Connection) -> None:
+        self._inner = inner
+        self._creates = 0
+
+    def execute(self, sql: str, params: object = ()) -> sqlite3.Cursor:
+        if "CREATE TABLE IF NOT EXISTS" in sql:
+            self._creates += 1
+            if self._creates == 2:
+                os._exit(77)
+        return self._inner.execute(sql, params)  # type: ignore[arg-type]
+
+    def close(self) -> None:
+        self._inner.close()
+
+sqlite3.connect = lambda *a, **kw: CrashBeforeSecondTableConn(orig_connect(*a, **kw))  # type: ignore[assignment]
+SQLiteStore(sys.argv[1], key="k").save(b"initial-token")
+"""
+    res = _run_crash_script(crash_on_second_create, str(db_path))
+    assert res.returncode == 77, res.stderr
+    # Initial DDL was inside BEGIN IMMEDIATE, so load() recovers cleanly to None (not wedged).
+    store = SQLiteStore(db_path, key="k")
+    assert store.load() is None
+    store.save(b"initial-token")
+    assert store.load() == b"initial-token"
+
+    with pytest.raises(ValueError, match="UTF-8"):
+        SQLiteStore(db_path, key="\ud800").save(b"tok")

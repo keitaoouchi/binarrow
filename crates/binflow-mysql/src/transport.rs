@@ -16,7 +16,10 @@ use std::{
 use binflow_core::{BinflowError, BinlogHeader, BINLOG_HEADER_LEN};
 use tokio::io::{AsyncRead, ReadBuf};
 
-use crate::header::validate_header_before_alloc;
+use crate::{
+    header::validate_header_before_alloc,
+    wire::{parse_mysql_err, PACKET_EOF, PACKET_ERR, PACKET_OK},
+};
 
 /// Length of a MySQL physical wire packet header (`[u24 LE payload_len, u8 seq_id]`).
 pub const MYSQL_PACKET_HEADER_LEN: usize = 4;
@@ -30,9 +33,6 @@ pub const DEFAULT_MAX_EVENT_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of bytes reserved per incremental event buffer growth step (`64 KiB`).
 pub const BUFFER_RESERVE_STEP_BYTES: usize = 65_536;
 
-const MYSQL_STATUS_OK_BINLOG: u8 = 0x00;
-const MYSQL_STATUS_EOF: u8 = 0xfe;
-const MYSQL_STATUS_ERR: u8 = 0xff;
 const MAX_EOF_PACKET_LEN: usize = 7;
 const MAX_ERR_CAPTURE_BYTES: usize = 2048;
 
@@ -107,6 +107,7 @@ impl TransportStats {
 pub struct FrameDecoder {
     max_event_bytes: usize,
     expected_seq_id: Option<u8>,
+    last_mysql_err_code: Option<u16>,
     stats: TransportStats,
     state: DecodeState,
 }
@@ -166,6 +167,7 @@ impl FrameDecoder {
         Self {
             max_event_bytes,
             expected_seq_id: None,
+            last_mysql_err_code: None,
             stats: TransportStats::default(),
             state: DecodeState::ReadingChunkHeader {
                 buf: [0u8; MYSQL_PACKET_HEADER_LEN],
@@ -179,6 +181,27 @@ impl FrameDecoder {
     pub fn with_expected_seq_id(mut self, seq_id: u8) -> Self {
         self.expected_seq_id = Some(seq_id);
         self
+    }
+
+    /// Returns the parsed MySQL wire ERR code when the stream terminated with a `0xff` ERR packet.
+    pub(crate) fn last_mysql_err_code(&self) -> Option<u16> {
+        self.last_mysql_err_code
+    }
+
+    fn capture_err_packet(
+        &mut self,
+        payload_after_marker: &[u8],
+        truncated_at_eof: bool,
+        truncated_by_cap: bool,
+    ) -> BinflowError {
+        let suffix = match (truncated_at_eof, truncated_by_cap) {
+            (true, _) => " [truncated at EOF]",
+            (false, true) => " [message truncated]",
+            (false, false) => "",
+        };
+        let (code, msg) = parse_mysql_err(payload_after_marker, suffix);
+        self.last_mysql_err_code = code;
+        BinflowError::SourceError(msg)
     }
 
     /// Returns the configured single-event byte cap.
@@ -341,14 +364,14 @@ impl FrameDecoder {
                     }
 
                     match status[0] {
-                        MYSQL_STATUS_OK_BINLOG => {
+                        PACKET_OK => {
                             self.state = DecodeState::Failed;
                             return Poll::Ready(Err(BinflowError::InvalidEvent(format!(
                                 "binlog packet length {chunk_len} is smaller than minimum {} bytes",
                                 1 + BINLOG_HEADER_LEN
                             ))));
                         }
-                        MYSQL_STATUS_EOF => {
+                        PACKET_EOF => {
                             if chunk_len > MAX_EOF_PACKET_LEN {
                                 self.state = DecodeState::Failed;
                                 return Poll::Ready(Err(BinflowError::SourceError(format!(
@@ -366,7 +389,7 @@ impl FrameDecoder {
                                 filled: 0,
                             };
                         }
-                        MYSQL_STATUS_ERR => {
+                        PACKET_ERR => {
                             let payload_len = chunk_len - 1;
                             if payload_len == 0 {
                                 self.state = DecodeState::Failed;
@@ -414,13 +437,13 @@ impl FrameDecoder {
                             }
                             Poll::Ready(Ok(0)) => {
                                 self.state = DecodeState::Failed;
-                                let err = if filled >= 1 && buf[0] == MYSQL_STATUS_OK_BINLOG {
+                                let err = if filled >= 1 && buf[0] == PACKET_OK {
                                     BinflowError::InvalidEvent(format!(
                                         "truncated binlog event header at EOF (received {} of {BINLOG_HEADER_LEN} header bytes)",
                                         filled - 1
                                     ))
-                                } else if filled >= 1 && buf[0] == MYSQL_STATUS_ERR {
-                                    parse_err_packet(&buf[1..filled], true, false)
+                                } else if filled >= 1 && buf[0] == PACKET_ERR {
+                                    self.capture_err_packet(&buf[1..filled], true, false)
                                 } else {
                                     BinflowError::SourceError(format!(
                                         "unexpected EOF reading MySQL packet prefix ({filled} of {} bytes read)",
@@ -437,7 +460,7 @@ impl FrameDecoder {
                     }
 
                     match buf[0] {
-                        MYSQL_STATUS_ERR => {
+                        PACKET_ERR => {
                             let payload_len = chunk_len - 1;
                             let capture_len = payload_len.min(MAX_ERR_CAPTURE_BYTES);
                             let truncated_by_cap = payload_len > MAX_ERR_CAPTURE_BYTES;
@@ -446,7 +469,7 @@ impl FrameDecoder {
                                 .copy_from_slice(&buf[1..1 + BINLOG_HEADER_LEN]);
                             if capture_len == BINLOG_HEADER_LEN {
                                 self.state = DecodeState::Failed;
-                                return Poll::Ready(Err(parse_err_packet(
+                                return Poll::Ready(Err(self.capture_err_packet(
                                     &err_buf,
                                     false,
                                     truncated_by_cap,
@@ -458,13 +481,13 @@ impl FrameDecoder {
                                 truncated_by_cap,
                             };
                         }
-                        MYSQL_STATUS_EOF => {
+                        PACKET_EOF => {
                             self.state = DecodeState::Failed;
                             return Poll::Ready(Err(BinflowError::SourceError(format!(
                                 "unexpected 0xfe packet of length {chunk_len} (>= 8) on binlog stream"
                             ))));
                         }
-                        MYSQL_STATUS_OK_BINLOG => {
+                        PACKET_OK => {
                             let hdr_bytes: &[u8; BINLOG_HEADER_LEN] = buf[1..1 + BINLOG_HEADER_LEN]
                                 .try_into()
                                 .expect("slice length is fixed at 19 bytes");
@@ -613,7 +636,7 @@ impl FrameDecoder {
                             }
                             Poll::Ready(Ok(0)) => {
                                 self.state = DecodeState::Failed;
-                                return Poll::Ready(Err(parse_err_packet(
+                                return Poll::Ready(Err(self.capture_err_packet(
                                     &buf[..filled],
                                     true,
                                     truncated_by_cap,
@@ -626,7 +649,11 @@ impl FrameDecoder {
                         }
                     }
                     self.state = DecodeState::Failed;
-                    return Poll::Ready(Err(parse_err_packet(&buf, false, truncated_by_cap)));
+                    return Poll::Ready(Err(self.capture_err_packet(
+                        &buf,
+                        false,
+                        truncated_by_cap,
+                    )));
                 }
 
                 DecodeState::ReadingEventBody { mut active } => {
@@ -742,33 +769,6 @@ fn poll_read_exact_step<R: AsyncRead + Unpin>(
     }
 }
 
-fn parse_err_packet(
-    payload_after_marker: &[u8],
-    truncated_at_eof: bool,
-    truncated_by_cap: bool,
-) -> BinflowError {
-    let suffix = match (truncated_at_eof, truncated_by_cap) {
-        (true, _) => " [truncated at EOF]",
-        (false, true) => " [message truncated]",
-        (false, false) => "",
-    };
-    if payload_after_marker.len() < 2 {
-        return BinflowError::SourceError(format!(
-            "MySQL ERR packet missing 2-byte error code ({} bytes){suffix}",
-            payload_after_marker.len()
-        ));
-    }
-    let code = u16::from_le_bytes([payload_after_marker[0], payload_after_marker[1]]);
-    if payload_after_marker.len() >= 8 && payload_after_marker[2] == b'#' {
-        let sql_state = String::from_utf8_lossy(&payload_after_marker[3..8]);
-        let msg = String::from_utf8_lossy(&payload_after_marker[8..]);
-        BinflowError::SourceError(format!("MySQL error {code} (#{sql_state}): {msg}{suffix}"))
-    } else {
-        let msg = String::from_utf8_lossy(&payload_after_marker[2..]);
-        BinflowError::SourceError(format!("MySQL error {code}: {msg}{suffix}"))
-    }
-}
-
 /// Bounded, cancel-safe MySQL replication binlog transport over an `AsyncRead + Unpin` stream.
 #[derive(Debug)]
 pub struct AsyncBinlogTransport<R> {
@@ -827,5 +827,9 @@ impl<R: AsyncRead + Unpin> AsyncBinlogTransport<R> {
     /// Reads the next raw binlog frame, preserving all partial decoder state across cancellation.
     pub async fn next_raw_event(&mut self) -> Result<Option<RawBinlogFrame>, BinflowError> {
         poll_fn(|cx| self.poll_next_raw_event(cx)).await
+    }
+
+    pub(crate) fn last_mysql_err_code(&self) -> Option<u16> {
+        self.decoder.last_mysql_err_code()
     }
 }

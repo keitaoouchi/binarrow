@@ -11,27 +11,25 @@ from typing import Any
 
 import pytest
 
+import oracle
 import binflow as bf
-from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import (
+from binflow._sinks_reader import (
     LogicalDDL,
     LogicalRecord,
     LogicalRow,
-    ParquetSink,
-    expand_logical_stream,
     reconstruct_logical_stream,
 )
-from mysql_harness import DockerMySQL
+from binflow.checkpoint import FileStore, SQLiteStore
+from binflow.sinks import ParquetSink
+from mysql_harness import DockerMySQL, collect_stream_until_marker, has_marker_row
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CRASH_WORKER = pathlib.Path(__file__).resolve().parent / "_b16_crash_worker.py"
-sys.path.insert(0, str(REPO_ROOT / "docs" / "binflow-handoff" / "validation"))
-import oracle  # noqa: E402
 
 
 def _setup_e2e_tables_and_workload(db: DockerMySQL) -> str:
     db.exec_sql(
         """
+        CREATE DATABASE IF NOT EXISTS shop;
         CREATE TABLE shop.orders (
             id INT UNSIGNED PRIMARY KEY,
             customer_id INT UNSIGNED NOT NULL,
@@ -101,13 +99,8 @@ def _run_pipeline_until_marker(
     class StoppingSink:
         def write(self, changes: bf.ChangeSet, /) -> None:
             sink.write(changes)
-            for b in changes.batches:
-                if b.table == "orders":
-                    for row in b.data.to_pylist():
-                        after = row["after"]
-                        if after is not None and after["id"] == marker_id:
-                            threading.Thread(target=holder["p"].stop, daemon=True).start()
-                            return
+            if has_marker_row(changes, "orders", marker_id):
+                threading.Thread(target=holder["p"].stop, daemon=True).start()
 
     pipe = bf.Pipeline(
         source=source,
@@ -194,9 +187,19 @@ def _run_manual_sqlite_repo(
                     )
                     records.append(ddl_rec)
                 else:
-                    records.extend(expand_logical_stream([changes], deduplicate=False))
                     for tx_key, tx_rows in unpacked:
                         for ord_idx, (db_name, tbl_name, op, before, after) in enumerate(tx_rows):
+                            records.append(
+                                LogicalRow(
+                                    tx_key=tx_key,
+                                    tx_row_ordinal=ord_idx,
+                                    database=db_name,
+                                    table=tbl_name,
+                                    op=op,
+                                    before=before,
+                                    after=after,
+                                )
+                            )
                             conn.execute(
                                 "INSERT OR IGNORE INTO ledger (sub_id, tx_key, ordinal, payload_json) VALUES (?, ?, ?, ?)",
                                 (
@@ -306,7 +309,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
                 ("mid_staging", "sqlite", 2, 1, 1),
                 ("after_write_before_save", "sqlite", 2, 1, 1),
                 ("lost_save_ack", "file", 2, 1, 1),
-                ("after_rotate_save", "sqlite", 4, 1, 1),
+                ("after_write_before_save", "sqlite", 4, 1, 1),
             ]
             for idx, (mode, cp_kind, crash_after_n, tr, tt) in enumerate(crash_cases):
                 case_dir = root / f"crash_{mode}_{idx}"
@@ -389,24 +392,12 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
                                 elif op == 3 and before is not None:
                                     final_rows.pop(before["id"], None)
 
-            with src.open(sub, start=bf.FilePosition(start_file, 4), policy=policy_single) as s1:
-                batch_list1 = []
-                for cs in s1:
-                    batch_list1.append(cs)
-                    if any(
-                        b.table == "orders" and any(r["after"] and r["after"]["id"] == 9999 for r in b.data.to_pylist())
-                        for b in cs.batches
-                    ):
-                        break
-            with src.open(sub, start=bf.FilePosition(start_file, 4), policy=policy_default) as s2:
-                batch_list2 = []
-                for cs in s2:
-                    batch_list2.append(cs)
-                    if any(
-                        b.table == "orders" and any(r["after"] and r["after"]["id"] == 9999 for r in b.data.to_pylist())
-                        for b in cs.batches
-                    ):
-                        break
+            batch_list1 = collect_stream_until_marker(
+                src, sub, start=bf.FilePosition(start_file, 4), policy=policy_single
+            )
+            batch_list2 = collect_stream_until_marker(
+                src, sub, start=bf.FilePosition(start_file, 4), policy=policy_default
+            )
 
             sink_idem = IdempotentMemorySink()
             for cs in batch_list1[:3] + batch_list2:

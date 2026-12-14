@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ._types import BatchPolicy, ChangeSet
+from ._types import BatchPolicy, ChangeSet, Start
 
 class _NativeStream:
     def next_changeset(self) -> ChangeSet | None: ...
@@ -17,9 +17,7 @@ def _open_mysql_stream(
     log_epoch: str,
     tls_ca: str | None,
     tables: Mapping[str, Sequence[str] | None],
-    start_filename: str | None,
-    start_position: int | None,
-    start_token: bytes | None,
+    start: Start,
     policy: BatchPolicy | None = None,
 ) -> _NativeStream: ...
 

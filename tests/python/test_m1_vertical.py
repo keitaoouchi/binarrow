@@ -3,18 +3,16 @@ from __future__ import annotations
 import gc
 import json
 import pathlib
-import sys
 import tempfile
 
 import pyarrow as pa
 import pytest
 
+import oracle
 import binflow as bf
 from binflow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "docs" / "binflow-handoff" / "validation"))
-import oracle  # noqa: E402
 
 
 def _fixture_dir(series: str) -> pathlib.Path:

@@ -2,25 +2,29 @@ from __future__ import annotations
 
 import base64
 import glob
-import importlib
-import importlib.util
 import json
 import os
 import pathlib
-from collections.abc import Callable
-from os import PathLike
-from typing import Any, Protocol, cast
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import binflow.sinks as _sinks_mod
+import oracle
+from binflow import _native
+from binflow._sinks_reader import (
+    LogicalDDL,
+    LogicalRow,
+    expand_logical_stream,
+    iter_committed_changesets,
+    read_manifest_history,
+    reconstruct_logical_stream,
+)
 from binflow._types import DDL, ChangeSet, TableBatch
 from binflow.sinks import ParquetSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-ORACLE_PATH = REPO_ROOT / "docs" / "binflow-handoff" / "validation" / "oracle.py"
 
 _TX_FIELDS: list[pa.Field[Any]] = [
     pa.field("tx_key", pa.binary(), nullable=False),
@@ -36,71 +40,6 @@ _SP_FIELDS: list[pa.Field[Any]] = [
     pa.field("length", pa.uint64(), nullable=False),
 ]
 _SP_SCHEMA = pa.schema(_SP_FIELDS)
-
-
-class _OracleModule(Protocol):
-    def unpack(self, c: ChangeSet) -> list[Any]: ...
-
-
-class _NativeModule(Protocol):
-    def _test_read_file(
-        self,
-        path: str,
-        filename: str,
-        start_position: int,
-        source_uuid: bytes,
-        log_epoch: str,
-        tables: dict[str, list[str] | tuple[str, ...] | None],
-        max_event_bytes: int = ...,
-    ) -> ChangeSet | None: ...
-
-
-class _LogicalRowLike(Protocol):
-    tx_key: bytes
-    tx_row_ordinal: int
-    database: str
-    table: str
-    op: int
-    before: dict[str, Any] | None
-    after: dict[str, Any] | None
-
-
-class _LogicalDDLLike(Protocol):
-    database: str | None
-    sql: bytes
-    charset_id: int
-    filename: str
-    end_position: int
-
-
-def _load_oracle() -> _OracleModule:
-    spec = importlib.util.spec_from_file_location("binflow_test_oracle", ORACLE_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return cast(_OracleModule, module)
-
-
-ORACLE = _load_oracle()
-NATIVE = cast(_NativeModule, importlib.import_module("binflow._native"))
-READ_MANIFEST_HISTORY = cast(
-    Callable[[str | PathLike[str]], list[dict[str, Any]]],
-    getattr(_sinks_mod, "read_manifest_history"),
-)
-ITER_COMMITTED_CHANGESETS = cast(
-    Callable[[str | PathLike[str]], list[ChangeSet]],
-    getattr(_sinks_mod, "iter_committed_changesets"),
-)
-RECONSTRUCT_LOGICAL_STREAM = cast(
-    Callable[..., list[_LogicalRowLike | _LogicalDDLLike]],
-    getattr(_sinks_mod, "reconstruct_logical_stream"),
-)
-EXPAND_LOGICAL_STREAM = cast(
-    Callable[..., list[_LogicalRowLike | _LogicalDDLLike]],
-    getattr(_sinks_mod, "expand_logical_stream"),
-)
-LOGICAL_ROW_CLS = cast(type[Any], getattr(_sinks_mod, "LogicalRow"))
-LOGICAL_DDL_CLS = cast(type[Any], getattr(_sinks_mod, "LogicalDDL"))
 
 
 def _make_record_batch(rows: list[dict[str, Any]], schema: pa.Schema) -> pa.RecordBatch:
@@ -288,12 +227,12 @@ def _assert_changeset_equivalent(actual: ChangeSet, expected: ChangeSet) -> None
         assert act_b.primary_key == exp_b.primary_key
         assert act_b.data.schema.equals(exp_b.data.schema, check_metadata=True)
         assert act_b.data.equals(exp_b.data)
-    assert ORACLE.unpack(actual) == ORACLE.unpack(expected)
+    assert oracle.unpack(actual) == oracle.unpack(expected)
 
 
 def test_real_binlog_changeset_roundtrip_and_oracle_unpack(tmp_path: pathlib.Path) -> None:
     binlog_path = REPO_ROOT / "tests" / "fixtures" / "mysql80" / "binlogs" / "mysql-bin.000002"
-    cs = NATIVE._test_read_file(
+    cs = _native._test_read_file(
         str(binlog_path),
         "mysql-bin.000002",
         4,
@@ -302,7 +241,7 @@ def test_real_binlog_changeset_roundtrip_and_oracle_unpack(tmp_path: pathlib.Pat
         {"shop.items_basic": None},
     )
     assert cs is not None
-    expected_unpacked = ORACLE.unpack(cs)
+    expected_unpacked = oracle.unpack(cs)
 
     sink_dir = tmp_path / "parquet-history"
     sink = ParquetSink(sink_dir)
@@ -312,7 +251,7 @@ def test_real_binlog_changeset_roundtrip_and_oracle_unpack(tmp_path: pathlib.Pat
     assert manifest["schema_version"] == 1
     assert base64.b64decode(manifest["next_checkpoint_base64"]) == cs.next_checkpoint
 
-    history = READ_MANIFEST_HISTORY(sink_dir)
+    history = read_manifest_history(sink_dir)
     assert len(history) == 1
     entry = history[0]
     assert entry["seq"] == 1
@@ -326,10 +265,10 @@ def test_real_binlog_changeset_roundtrip_and_oracle_unpack(tmp_path: pathlib.Pat
     batch_parquet = pq.read_table(sink_dir / entry["batches"][0]["path"])
     assert batch_parquet.schema.equals(cs.batches[0].data.schema, check_metadata=True)
 
-    reconstructed = ITER_COMMITTED_CHANGESETS(sink_dir)
+    reconstructed = iter_committed_changesets(sink_dir)
     assert len(reconstructed) == 1
     _assert_changeset_equivalent(reconstructed[0], cs)
-    assert ORACLE.unpack(reconstructed[0]) == expected_unpacked
+    assert oracle.unpack(reconstructed[0]) == expected_unpacked
 
 
 def test_multitable_empty_progress_ddl_and_resume_sequence(tmp_path: pathlib.Path) -> None:
@@ -348,7 +287,7 @@ def test_multitable_empty_progress_ddl_and_resume_sequence(tmp_path: pathlib.Pat
     sink2.write(cs_ddl_db)
     sink2.write(cs_ddl_none)
 
-    history = READ_MANIFEST_HISTORY(sink_dir)
+    history = read_manifest_history(sink_dir)
     assert [h["seq"] for h in history] == [1, 2, 3, 4]
     assert history[1]["batches"] == []
     assert history[1]["transaction_count"] == 1
@@ -371,14 +310,14 @@ def test_multitable_empty_progress_ddl_and_resume_sequence(tmp_path: pathlib.Pat
     manifest_raw = (sink_dir / "manifest.json").read_text(encoding="utf-8")
     assert "ALTER TABLE" not in manifest_raw
 
-    reconstructed = ITER_COMMITTED_CHANGESETS(sink_dir)
+    reconstructed = iter_committed_changesets(sink_dir)
     assert len(reconstructed) == 4
     for actual, expected in zip(reconstructed, [cs_data, cs_empty, cs_ddl_db, cs_ddl_none], strict=True):
         _assert_changeset_equivalent(actual, expected)
 
-    logical = RECONSTRUCT_LOGICAL_STREAM(sink_dir)
-    rows = [item for item in logical if isinstance(item, LOGICAL_ROW_CLS)]
-    ddls = [item for item in logical if isinstance(item, LOGICAL_DDL_CLS)]
+    logical = reconstruct_logical_stream(sink_dir)
+    rows = [item for item in logical if isinstance(item, LogicalRow)]
+    ddls = [item for item in logical if isinstance(item, LogicalDDL)]
     assert [(r.tx_key, r.tx_row_ordinal, r.database, r.table, r.op) for r in rows] == [
         (b"tx-001", 0, "shop", "orders", 1),
         (b"tx-001", 1, "shop", "order_items", 1),
@@ -386,8 +325,8 @@ def test_multitable_empty_progress_ddl_and_resume_sequence(tmp_path: pathlib.Pat
         (b"tx-002", 0, "shop", "orders", 3),
     ]
     assert ddls == [
-        LOGICAL_DDL_CLS("shop", cs_ddl_db.ddl.sql, 255, "mysql-bin.000003", 420),
-        LOGICAL_DDL_CLS(None, cs_ddl_none.ddl.sql, 255, "mysql-bin.000003", 500),
+        LogicalDDL("shop", cs_ddl_db.ddl.sql, 255, "mysql-bin.000003", 420),
+        LogicalDDL(None, cs_ddl_none.ddl.sql, 255, "mysql-bin.000003", 500),
     ]
 
 
@@ -404,9 +343,9 @@ def test_p02_crash_mid_write_ignores_unpublished_and_forbids_glob(
     (orphan_dir / "batches" / "0000.parquet").write_bytes(b"BOGUS_BATCH")
     (sink_dir / ".manifest.json.tmp").write_bytes(b"{truncated")
 
-    assert READ_MANIFEST_HISTORY(sink_dir) == []
-    assert ITER_COMMITTED_CHANGESETS(sink_dir) == []
-    assert RECONSTRUCT_LOGICAL_STREAM(sink_dir) == []
+    assert read_manifest_history(sink_dir) == []
+    assert iter_committed_changesets(sink_dir) == []
+    assert reconstruct_logical_stream(sink_dir) == []
 
     # Case 2: Commit two ChangeSets, then leave unpublished corrupt attempt + temp manifest.
     cs1 = _build_multitable_changeset(cp_suffix=b"1")
@@ -432,16 +371,16 @@ def test_p02_crash_mid_write_ignores_unpublished_and_forbids_glob(
     monkeypatch.setattr(os, "scandir", _forbid_scan)
     monkeypatch.setattr(os, "listdir", _forbid_scan)
 
-    history = READ_MANIFEST_HISTORY(sink_dir)
+    history = read_manifest_history(sink_dir)
     assert len(history) == 2
     assert [h["seq"] for h in history] == [1, 2]
 
-    committed = ITER_COMMITTED_CHANGESETS(sink_dir)
+    committed = iter_committed_changesets(sink_dir)
     assert len(committed) == 2
     _assert_changeset_equivalent(committed[0], cs1)
     _assert_changeset_equivalent(committed[1], cs2)
 
-    logical = RECONSTRUCT_LOGICAL_STREAM(sink_dir)
+    logical = reconstruct_logical_stream(sink_dir)
     assert len(logical) == 5  # 4 data rows + 1 DDL
 
 
@@ -469,15 +408,15 @@ def test_p02_failed_publish_leaves_prior_manifest_intact_and_resumes_cleanly(
 
     # Prior manifest remains untouched and temp file was cleaned up.
     assert not list(sink_dir.glob(".manifest.json*.tmp"))
-    history = READ_MANIFEST_HISTORY(sink_dir)
+    history = read_manifest_history(sink_dir)
     assert [h["seq"] for h in history] == [1]
 
     # Resuming with a new ParquetSink instance succeeds without colliding with the crashed attempt dir.
     resumed = ParquetSink(sink_dir)
     resumed.write(cs2)
-    history_after = READ_MANIFEST_HISTORY(sink_dir)
+    history_after = read_manifest_history(sink_dir)
     assert [h["seq"] for h in history_after] == [1, 2]
-    committed = ITER_COMMITTED_CHANGESETS(sink_dir)
+    committed = iter_committed_changesets(sink_dir)
     assert len(committed) == 2
     _assert_changeset_equivalent(committed[0], cs1)
     _assert_changeset_equivalent(committed[1], cs2)
@@ -515,7 +454,7 @@ def test_duplicate_delivery_and_rebatching_deduplicates_by_tx_key_and_ordinal(
         ddl=None,
         next_checkpoint=cs1.next_checkpoint,
     )
-    assert ORACLE.unpack(cs1_rebatched) == ORACLE.unpack(cs1)
+    assert oracle.unpack(cs1_rebatched) == oracle.unpack(cs1)
 
     sink = ParquetSink(sink_dir)
     sink.write(cs1)
@@ -526,14 +465,14 @@ def test_duplicate_delivery_and_rebatching_deduplicates_by_tx_key_and_ordinal(
     sink.write(cs_ddl)
     sink.write(cs_ddl)
 
-    raw_history = READ_MANIFEST_HISTORY(sink_dir)
+    raw_history = read_manifest_history(sink_dir)
     assert len(raw_history) == 7
 
-    dedup_stream = RECONSTRUCT_LOGICAL_STREAM(sink_dir, deduplicate=True)
-    expected_single = EXPAND_LOGICAL_STREAM([cs1, cs_empty, cs_ddl], deduplicate=True)
+    dedup_stream = reconstruct_logical_stream(sink_dir, deduplicate=True)
+    expected_single = expand_logical_stream([cs1, cs_empty, cs_ddl], deduplicate=True)
     assert dedup_stream == expected_single
 
-    undup_stream = RECONSTRUCT_LOGICAL_STREAM(sink_dir, deduplicate=False)
+    undup_stream = reconstruct_logical_stream(sink_dir, deduplicate=False)
     assert len(undup_stream) == 3 * 4 + 2  # 3 deliveries of 4 data rows + 2 DDL deliveries
 
 
@@ -566,7 +505,7 @@ def test_conflicting_duplicate_raises_value_error(tmp_path: pathlib.Path) -> Non
     sink.write(cs_conflict)
 
     with pytest.raises(ValueError, match="conflicting duplicate"):
-        RECONSTRUCT_LOGICAL_STREAM(sink_dir, deduplicate=True)
+        reconstruct_logical_stream(sink_dir, deduplicate=True)
 
 
 def test_fsync_ordering_and_corrupt_manifest_validation(
@@ -613,7 +552,7 @@ def test_fsync_ordering_and_corrupt_manifest_validation(
     with pytest.raises(ValueError):
         ParquetSink(bad_dir)
     with pytest.raises(ValueError):
-        READ_MANIFEST_HISTORY(bad_dir)
+        read_manifest_history(bad_dir)
 
 
 def test_str_directory_and_keyless_table_roundtrip(tmp_path: pathlib.Path) -> None:
@@ -641,9 +580,9 @@ def test_str_directory_and_keyless_table_roundtrip(tmp_path: pathlib.Path) -> No
     sink = ParquetSink(str(sink_dir))
     sink.write(cs_keyless)
 
-    history = READ_MANIFEST_HISTORY(str(sink_dir))
+    history = read_manifest_history(str(sink_dir))
     assert history[0]["batches"][0]["primary_key"] == []
-    reconstructed = ITER_COMMITTED_CHANGESETS(str(sink_dir))
+    reconstructed = iter_committed_changesets(str(sink_dir))
     assert len(reconstructed) == 1
     _assert_changeset_equivalent(reconstructed[0], cs_keyless)
 

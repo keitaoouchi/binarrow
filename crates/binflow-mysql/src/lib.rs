@@ -4,10 +4,11 @@ pub mod file;
 pub mod header;
 pub mod live;
 pub mod transport;
+mod wire;
 
 pub use binflow_core::{
-    event_type, parse_rotate_event as parse_rotate_event_helper, BinlogHeader, VerifiedEvent,
-    BINLOG_CRC32_LEN, BINLOG_FILE_MAGIC, BINLOG_HEADER_LEN, TRANSACTION_PAYLOAD_EVENT_TYPE,
+    event_type, BinlogHeader, VerifiedEvent, BINLOG_CRC32_LEN, BINLOG_FILE_MAGIC,
+    BINLOG_HEADER_LEN, TRANSACTION_PAYLOAD_EVENT_TYPE,
 };
 pub use file::BinlogFileReader;
 pub use header::{
