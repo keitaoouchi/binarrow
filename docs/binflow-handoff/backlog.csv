@@ -8,8 +8,8 @@ B05,M1,DONE,B04,core/decode,INT UNSIGNED、BLOB、NULLのTableMapから命令列
 B06,M1,DONE,B05,core/changeset,BEGINからXIDまでを集約。ChangeSetの3種類のArrowデータ・トークンを生成し、XID欠落時に未確定分を公開しない,R01 T01
 B07,M1,DONE,B06,python/arrow,テスト限定入口で1コミットをPythonへ渡しoracle.unpackで照合。値・オフセットの共有、slice、GC、解放後の寿命を確認,F01
 B08,M2,DONE,B06,core/decode,整数各種、utf8mb4 VARCHAR、UPDATE・DELETE・主キー変更、列投影に対応。未対応型を明示拒否。全列版との比較を通す,D01 D02 T04
-B09,M2,TODO,B08,core/tracker,複数テーブル、DDL単独、table_id再使用、ROLLBACK、空進捗、ROTATEを処理。停止・再開後の論理列が一致,T01 T02 T03 T04
-B10,M2,TODO,B09,core/budget,容量を確保前に判定。単一巨大トランザクションと合算超過を区別。バッチ条件を変えた再送でID・順序が一致,R02 T01
+B09,M2,DONE,B08,core/tracker,複数テーブル、DDL単独、table_id再使用、ROLLBACK、空進捗、ROTATEを処理。停止・再開後の論理列が一致,T01 T02 T03 T04
+B10,M2,DONE,B09,core/budget,容量を確保前に判定。単一巨大トランザクションと合算超過を区別。バッチ条件を変えた再送でID・順序が一致,R02 T01
 B11,M3,TODO,B01 B04 B10,mysql/live,実レプリケーション接続、証明書検証、ファイル切替、17 MiB全値照合。誤証明書、ログ消失、切断時は安全に停止,R01 R02 T03 L01
 B12,M3,TODO,B07 B11,python/stream,公開MySQL.open、同期Iterator、ワーカー終了、タイマー、GIL解放。並行nextを拒否し待機中closeで終了,F01 F02 L01
 B13,M4,TODO,B03,python/checkpoint,SQLiteStoreとFileStore。未保存、同値再保存、破損、置換中停止を確認。単一ライター条件を明記,P01 P02
