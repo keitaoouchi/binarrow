@@ -1,0 +1,1987 @@
+{
+  "schema_version": 1,
+  "mysql_series": "8.0",
+  "value_encoding": {
+    "null": "SQL NULL",
+    "integer": "JSON integer (exact signed/unsigned value)",
+    "string": "JSON string (utf8mb4)",
+    "binary": {
+      "bytes_hex": "lowercase hex",
+      "bytes_base64": "standard base64"
+    },
+    "omitted_key_in_row_image": "Column omitted from binlog row image (binlog_row_image=MINIMAL), distinct from SQL NULL",
+    "unsupported_decimal": {
+      "unsupported_type": "DECIMAL",
+      "value": "decimal string"
+    },
+    "unsupported_datetime": {
+      "unsupported_type": "DATETIME",
+      "value": "YYYY-MM-DD HH:MM:SS"
+    },
+    "unsupported_json": {
+      "unsupported_type": "JSON",
+      "value": "JSON object"
+    }
+  },
+  "scenarios": {
+    "00_setup": {
+      "supported_by_v1": true,
+      "stream": [
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.items_basic (\n    id INT UNSIGNED PRIMARY KEY,\n    payload BLOB NULL,\n    status INT UNSIGNED NOT NULL\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.all_types (\n    id BIGINT UNSIGNED PRIMARY KEY,\n    i8 TINYINT,\n    u8 TINYINT UNSIGNED,\n    i16 SMALLINT,\n    u16 SMALLINT UNSIGNED,\n    i24 MEDIUMINT,\n    u24 MEDIUMINT UNSIGNED,\n    i32 INT,\n    u32 INT UNSIGNED,\n    i64 BIGINT,\n    u64 BIGINT UNSIGNED,\n    txt VARCHAR(64) CHARACTER SET utf8mb4,\n    bin VARBINARY(32)\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.orders (\n    id INT UNSIGNED PRIMARY KEY,\n    customer_id INT UNSIGNED NOT NULL,\n    status VARCHAR(16) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.order_items (\n    id INT UNSIGNED PRIMARY KEY,\n    order_id INT UNSIGNED NOT NULL,\n    sku VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL,\n    qty INT UNSIGNED NOT NULL\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.excluded_audit (\n    id INT UNSIGNED PRIMARY KEY,\n    msg VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.temp_reuse (\n    id INT UNSIGNED PRIMARY KEY,\n    old_code INT NOT NULL\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.extra_types (\n    id INT PRIMARY KEY,\n    dec_col DECIMAL(10,2),\n    dt DATETIME,\n    j JSON\n) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.wide_100cols (\n    c00 INT UNSIGNED PRIMARY KEY,\n    c01 INT UNSIGNED NOT NULL,\n    c02 INT UNSIGNED NOT NULL,\n    c03 INT UNSIGNED NOT NULL,\n    c04 INT UNSIGNED NOT NULL,\n    c05 INT UNSIGNED NOT NULL,\n    c06 INT UNSIGNED NOT NULL,\n    c07 INT UNSIGNED NOT NULL,\n    c08 INT UNSIGNED NOT NULL,\n    c09 INT UNSIGNED NOT NULL,\n    c10 INT UNSIGNED NOT NULL,\n    c11 INT UNSIGNED NOT NULL,\n    c12 INT UNSIGNED NOT NULL,\n    c13 INT UNSIGNED NOT NULL,\n    c14 INT UNSIGNED NOT NULL,\n    c15 INT UNSIGNED NOT NULL,\n    c16 INT UNSIGNED NOT NULL,\n    c17 INT UNSIGNED NOT NULL,\n    c18 INT UNSIGNED NOT NULL,\n    c19 INT UNSIGNED NOT NULL,\n    c20 INT UNSIGNED NOT NULL,\n    c21 INT UNSIGNED NOT NULL,\n    c22 INT UNSIGNED NOT NULL,\n    c23 INT UNSIGNED NOT NULL,\n    c24 INT UNSIGNED NOT NULL,\n    c25 INT UNSIGNED NOT NULL,\n    c26 INT UNSIGNED NOT NULL,\n    c27 INT UNSIGNED NOT NULL,\n    c28 INT UNSIGNED NOT NULL,\n    c29 INT UNSIGNED NOT NULL,\n    c30 INT UNSIGNED NOT NULL,\n    c31 INT UNSIGNED NOT NULL,\n    c32 INT UNSIGNED NOT NULL,\n    c33 INT UNSIGNED NOT NULL,\n    c34 INT UNSIGNED NOT NULL,\n    c35 INT UNSIGNED NOT NULL,\n    c36 INT UNSIGNED NOT NULL,\n    c37 INT UNSIGNED NOT NULL,\n    c38 INT UNSIGNED NOT NULL,\n    c39 INT UNSIGNED NOT NULL,\n    c40 INT UNSIGNED NOT NULL,\n    c41 INT UNSIGNED NOT NULL,\n    c42 INT UNSIGNED NOT NULL,\n    c43 INT UNSIGNED NOT NULL,\n    c44 INT UNSIGNED NOT NULL,\n    c45 INT UNSIGNED NOT NULL,\n    c46 INT UNSIGNED NOT NULL,\n    c47 INT UNSIGNED NOT NULL,\n    c48 INT UNSIGNED NOT NULL,\n    c49 INT UNSIGNED NOT NULL,\n    c50 INT UNSIGNED NOT NULL,\n    c51 INT UNSIGNED NOT NULL,\n    c52 INT UNSIGNED NOT NULL,\n    c53 INT UNSIGNED NOT NULL,\n    c54 INT UNSIGNED NOT NULL,\n    c55 INT UNSIGNED NOT NULL,\n    c56 INT UNSIGNED NOT NULL,\n    c57 INT UNSIGNED NOT NULL,\n    c58 INT UNSIGNED NOT NULL,\n    c59 INT UNSIGNED NOT NULL,\n    c60 INT UNSIGNED NOT NULL,\n    c61 INT UNSIGNED NOT NULL,\n    c62 INT UNSIGNED NOT NULL,\n    c63 INT UNSIGNED NOT NULL,\n    c64 INT UNSIGNED NOT NULL,\n    c65 INT UNSIGNED NOT NULL,\n    c66 INT UNSIGNED NOT NULL,\n    c67 INT UNSIGNED NOT NULL,\n    c68 INT UNSIGNED NOT NULL,\n    c69 INT UNSIGNED NOT NULL,\n    c70 INT UNSIGNED NOT NULL,\n    c71 INT UNSIGNED NOT NULL,\n    c72 INT UNSIGNED NOT NULL,\n    c73 INT UNSIGNED NOT NULL,\n    c74 INT UNSIGNED NOT NULL,\n    c75 INT UNSIGNED NOT NULL,\n    c76 INT UNSIGNED NOT NULL,\n    c77 INT UNSIGNED NOT NULL,\n    c78 INT UNSIGNED NOT NULL,\n    c79 INT UNSIGNED NOT NULL,\n    c80 INT UNSIGNED NOT NULL,\n    c81 INT UNSIGNED NOT NULL,\n    c82 INT UNSIGNED NOT NULL,\n    c83 INT UNSIGNED NOT NULL,\n    c84 INT UNSIGNED NOT NULL,\n    c85 INT UNSIGNED NOT NULL,\n    c86 INT UNSIGNED NOT NULL,\n    c87 INT UNSIGNED NOT NULL,\n    c88 INT UNSIGNED NOT NULL,\n    c89 INT UNSIGNED NOT NULL,\n    c90 INT UNSIGNED NOT NULL,\n    c91 INT UNSIGNED NOT NULL,\n    c92 INT UNSIGNED NOT NULL,\n    c93 INT UNSIGNED NOT NULL,\n    c94 INT UNSIGNED NOT NULL,\n    c95 INT UNSIGNED NOT NULL,\n    c96 INT UNSIGNED NOT NULL,\n    c97 INT UNSIGNED NOT NULL,\n    c98 INT UNSIGNED NOT NULL,\n    c99 INT UNSIGNED NOT NULL\n) ENGINE=InnoDB"
+          }
+        }
+      ]
+    },
+    "01_basic_insert": {
+      "supported_by_v1": true,
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "payload": {
+                  "bytes_hex": "0001ff1330",
+                  "bytes_base64": "AAH/EzA="
+                },
+                "status": 1
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 2,
+                "payload": {
+                  "bytes_hex": "",
+                  "bytes_base64": ""
+                },
+                "status": 2
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 3,
+                "payload": {
+                  "bytes_hex": "0003ff39567390",
+                  "bytes_base64": "AAP/OVZzkA=="
+                },
+                "status": 3
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 4,
+                "payload": {
+                  "bytes_hex": "0004ff4c6986a3c0",
+                  "bytes_base64": "AAT/TGmGo8A="
+                },
+                "status": 4
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 5,
+                "payload": {
+                  "bytes_hex": "0005ff5f7c99b6d3f0",
+                  "bytes_base64": "AAX/X3yZttPw"
+                },
+                "status": 0
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 6,
+                "payload": {
+                  "bytes_hex": "0006ff728facc9e60320",
+                  "bytes_base64": "AAb/co+syeYDIA=="
+                },
+                "status": 1
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 7,
+                "payload": {
+                  "bytes_hex": "0007ff85a2bfdcf9163350",
+                  "bytes_base64": "AAf/haK/3PkWM1A="
+                },
+                "status": 2
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 8,
+                "payload": {
+                  "bytes_hex": "0008ff98b5d2ef0c29466380",
+                  "bytes_base64": "AAj/mLXS7wwpRmOA"
+                },
+                "status": 3
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 9,
+                "payload": {
+                  "bytes_hex": "0009ffabc8e5021f3c597693b0",
+                  "bytes_base64": "AAn/q8jlAh88WXaTsA=="
+                },
+                "status": 4
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 10,
+                "payload": {
+                  "bytes_hex": "000affbedbf815324f6c89a6c3e0",
+                  "bytes_base64": "AAr/vtv4FTJPbImmw+A="
+                },
+                "status": 0
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 11,
+                "payload": null,
+                "status": 1
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 12,
+                "payload": {
+                  "bytes_hex": "000cffe4011e3b587592afcce9062340",
+                  "bytes_base64": "AAz/5AEeO1h1kq/M6QYjQA=="
+                },
+                "status": 2
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 13,
+                "payload": {
+                  "bytes_hex": "000dfff714314e6b88a5c2dffc19365370",
+                  "bytes_base64": "AA3/9xQxTmuIpcLf/Bk2U3A="
+                },
+                "status": 3
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 14,
+                "payload": {
+                  "bytes_hex": "000eff0a2744617e9bb8d5f20f2c496683a0",
+                  "bytes_base64": "AA7/CidEYX6buNXyDyxJZoOg"
+                },
+                "status": 4
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 15,
+                "payload": {
+                  "bytes_hex": "000fff1d3a577491aecbe805223f5c7996b3d0",
+                  "bytes_base64": "AA//HTpXdJGuy+gFIj9ceZaz0A=="
+                },
+                "status": 0
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 16,
+                "payload": {
+                  "bytes_hex": "0010ff30",
+                  "bytes_base64": "ABD/MA=="
+                },
+                "status": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "02_types_and_mutations": {
+      "supported_by_v1": true,
+      "rolled_back_transactions_omitted": 1,
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 0,
+                "i8": -128,
+                "u8": 0,
+                "i16": -32768,
+                "u16": 0,
+                "i24": -8388608,
+                "u24": 0,
+                "i32": -2147483648,
+                "u32": 0,
+                "i64": -9223372036854775808,
+                "u64": 0,
+                "txt": "",
+                "bin": {
+                  "bytes_hex": "",
+                  "bytes_base64": ""
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 18446744073709551615,
+                "i8": 127,
+                "u8": 255,
+                "i16": 32767,
+                "u16": 65535,
+                "i24": 8388607,
+                "u24": 16777215,
+                "i32": 2147483647,
+                "u32": 4294967295,
+                "i64": 9223372036854775807,
+                "u64": 18446744073709551615,
+                "txt": "東京",
+                "bin": {
+                  "bytes_hex": "610062",
+                  "bytes_base64": "YQBi"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 10,
+                "i8": null,
+                "u8": null,
+                "i16": null,
+                "u16": null,
+                "i24": null,
+                "u24": null,
+                "i32": null,
+                "u32": null,
+                "i64": null,
+                "u64": null,
+                "txt": null,
+                "bin": null
+              }
+            },
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 20,
+                "i8": -1,
+                "u8": 1,
+                "i16": -1,
+                "u16": 1,
+                "i24": -1,
+                "u24": 1,
+                "i32": -1,
+                "u32": 1,
+                "i64": -1,
+                "u64": 1,
+                "txt": "🍣",
+                "bin": {
+                  "bytes_hex": "00ff7f80",
+                  "bytes_base64": "AP9/gA=="
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 20,
+                "i8": -1,
+                "u8": 1,
+                "i16": -1,
+                "u16": 1,
+                "i24": -1,
+                "u24": 1,
+                "i32": -1,
+                "u32": 1,
+                "i64": -1,
+                "u64": 1,
+                "txt": "🍣",
+                "bin": {
+                  "bytes_hex": "00ff7f80",
+                  "bytes_base64": "AP9/gA=="
+                }
+              },
+              "after": {
+                "id": 20,
+                "i8": -42,
+                "u8": 42,
+                "i16": -1,
+                "u16": 1,
+                "i24": -1,
+                "u24": 1,
+                "i32": 42,
+                "u32": 1,
+                "i64": -1,
+                "u64": 1,
+                "txt": "東京🍣",
+                "bin": {
+                  "bytes_hex": "deadbeef",
+                  "bytes_base64": "3q2+7w=="
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 20,
+                "i8": -42,
+                "u8": 42,
+                "i16": -1,
+                "u16": 1,
+                "i24": -1,
+                "u24": 1,
+                "i32": 42,
+                "u32": 1,
+                "i64": -1,
+                "u64": 1,
+                "txt": "東京🍣",
+                "bin": {
+                  "bytes_hex": "deadbeef",
+                  "bytes_base64": "3q2+7w=="
+                }
+              },
+              "after": {
+                "id": 21,
+                "i8": -42,
+                "u8": 42,
+                "i16": -1,
+                "u16": 1,
+                "i24": -1,
+                "u24": 1,
+                "i32": 42,
+                "u32": 1,
+                "i64": -1,
+                "u64": 1,
+                "txt": "東京🍣",
+                "bin": {
+                  "bytes_hex": "deadbeef",
+                  "bytes_base64": "3q2+7w=="
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "all_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 3,
+              "op_name": "delete",
+              "before": {
+                "id": 10,
+                "i8": null,
+                "u8": null,
+                "i16": null,
+                "u16": null,
+                "i24": null,
+                "u24": null,
+                "i32": null,
+                "u32": null,
+                "i64": null,
+                "u64": null,
+                "txt": null,
+                "bin": null
+              },
+              "after": null
+            }
+          ]
+        }
+      ]
+    },
+    "03_multitable_ddl_rotate": {
+      "supported_by_v1": true,
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "orders",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "customer_id": 100,
+                "status": "created"
+              }
+            },
+            {
+              "database": "shop",
+              "table": "order_items",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "order_id": 1,
+                "sku": "SKU-A",
+                "qty": 2
+              }
+            },
+            {
+              "database": "shop",
+              "table": "orders",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 1,
+                "customer_id": 100,
+                "status": "created"
+              },
+              "after": {
+                "id": 1,
+                "customer_id": 100,
+                "status": "confirmed"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "excluded_audit",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "msg": "audit-only-tx"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "ALTER TABLE shop.orders ADD COLUMN note VARCHAR(32) NULL"
+          }
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "orders",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 2,
+                "customer_id": 101,
+                "status": "created",
+                "note": "rush"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "temp_reuse",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "old_code": 10
+              }
+            }
+          ]
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "DROP TABLE `temp_reuse` /* generated by server */"
+          }
+        },
+        {
+          "kind": "ddl",
+          "binlog_index": 0,
+          "ddl": {
+            "database": "shop",
+            "sql": "CREATE TABLE shop.temp_reuse (id INT UNSIGNED PRIMARY KEY, val VARCHAR(16) CHARACTER SET utf8mb4) ENGINE=InnoDB"
+          }
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "temp_reuse",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "val": "reused-1"
+              }
+            },
+            {
+              "database": "shop",
+              "table": "temp_reuse",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 2,
+                "val": "reused-2"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 1,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "orders",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 3,
+                "customer_id": 102,
+                "status": "created",
+                "note": null
+              }
+            },
+            {
+              "database": "shop",
+              "table": "orders",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 2,
+                "customer_id": 101,
+                "status": "created",
+                "note": "rush"
+              },
+              "after": {
+                "id": 2,
+                "customer_id": 101,
+                "status": "shipped",
+                "note": "boxed"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "04a_compressed": {
+      "supported_by_v1": false,
+      "expected_error": "UnsupportedEvent",
+      "error_reason": "Transaction_payload compressed binlog event must be rejected before decompression",
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 201,
+                "payload": {
+                  "bytes_hex": "41414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+                  "bytes_base64": "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQQ=="
+                },
+                "status": 1
+              }
+            },
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 202,
+                "payload": {
+                  "bytes_hex": "42424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242",
+                  "bytes_base64": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQg=="
+                },
+                "status": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "04b_minimal_image": {
+      "supported_by_v1": false,
+      "expected_error": "UnsupportedEvent",
+      "error_reason": "binlog_row_image=MINIMAL omits unlogged columns from row images",
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 101,
+                "status": 2
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "items_basic",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 1
+              },
+              "after": {
+                "status": 99
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "04c_unsupported_types": {
+      "supported_by_v1": false,
+      "expected_error": "UnsupportedEvent",
+      "error_reason": "DECIMAL, DATETIME, JSON columns and PARTIAL_UPDATE_ROWS_EVENT are unsupported in v1",
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "extra_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "id": 1,
+                "dec_col": {
+                  "unsupported_type": "DECIMAL",
+                  "value": "12.34"
+                },
+                "dt": {
+                  "unsupported_type": "DATETIME",
+                  "value": "2026-12-14 01:02:03"
+                },
+                "j": {
+                  "unsupported_type": "JSON",
+                  "value": {
+                    "a": 1,
+                    "b": "hello world padding for partial json update"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "extra_types",
+              "primary_key": [
+                "id"
+              ],
+              "op": 2,
+              "op_name": "update",
+              "before": {
+                "id": 1,
+                "dec_col": {
+                  "unsupported_type": "DECIMAL",
+                  "value": "12.34"
+                },
+                "dt": {
+                  "unsupported_type": "DATETIME",
+                  "value": "2026-12-14 01:02:03"
+                },
+                "j": {
+                  "unsupported_type": "JSON",
+                  "value": {
+                    "a": 1,
+                    "b": "hello world padding for partial json update"
+                  }
+                }
+              },
+              "after": {
+                "id": 1,
+                "dec_col": {
+                  "unsupported_type": "DECIMAL",
+                  "value": "12.34"
+                },
+                "dt": {
+                  "unsupported_type": "DATETIME",
+                  "value": "2026-12-14 01:02:03"
+                },
+                "j": {
+                  "unsupported_type": "JSON",
+                  "value": {
+                    "a": 2,
+                    "b": "hello world padding for partial json update"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "04d_wide_100cols": {
+      "supported_by_v1": true,
+      "stream": [
+        {
+          "kind": "transaction",
+          "binlog_index": 0,
+          "rows": [
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 0,
+                "c01": 1,
+                "c02": 2,
+                "c03": 3,
+                "c04": 4,
+                "c05": 5,
+                "c06": 6,
+                "c07": 7,
+                "c08": 8,
+                "c09": 9,
+                "c10": 10,
+                "c11": 11,
+                "c12": 12,
+                "c13": 13,
+                "c14": 14,
+                "c15": 15,
+                "c16": 16,
+                "c17": 17,
+                "c18": 18,
+                "c19": 19,
+                "c20": 20,
+                "c21": 21,
+                "c22": 22,
+                "c23": 23,
+                "c24": 24,
+                "c25": 25,
+                "c26": 26,
+                "c27": 27,
+                "c28": 28,
+                "c29": 29,
+                "c30": 30,
+                "c31": 31,
+                "c32": 32,
+                "c33": 33,
+                "c34": 34,
+                "c35": 35,
+                "c36": 36,
+                "c37": 37,
+                "c38": 38,
+                "c39": 39,
+                "c40": 40,
+                "c41": 41,
+                "c42": 42,
+                "c43": 43,
+                "c44": 44,
+                "c45": 45,
+                "c46": 46,
+                "c47": 47,
+                "c48": 48,
+                "c49": 49,
+                "c50": 50,
+                "c51": 51,
+                "c52": 52,
+                "c53": 53,
+                "c54": 54,
+                "c55": 55,
+                "c56": 56,
+                "c57": 57,
+                "c58": 58,
+                "c59": 59,
+                "c60": 60,
+                "c61": 61,
+                "c62": 62,
+                "c63": 63,
+                "c64": 64,
+                "c65": 65,
+                "c66": 66,
+                "c67": 67,
+                "c68": 68,
+                "c69": 69,
+                "c70": 70,
+                "c71": 71,
+                "c72": 72,
+                "c73": 73,
+                "c74": 74,
+                "c75": 75,
+                "c76": 76,
+                "c77": 77,
+                "c78": 78,
+                "c79": 79,
+                "c80": 80,
+                "c81": 81,
+                "c82": 82,
+                "c83": 83,
+                "c84": 84,
+                "c85": 85,
+                "c86": 86,
+                "c87": 87,
+                "c88": 88,
+                "c89": 89,
+                "c90": 90,
+                "c91": 91,
+                "c92": 92,
+                "c93": 93,
+                "c94": 94,
+                "c95": 95,
+                "c96": 96,
+                "c97": 97,
+                "c98": 98,
+                "c99": 99
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 1,
+                "c01": 1001,
+                "c02": 1002,
+                "c03": 1003,
+                "c04": 1004,
+                "c05": 1005,
+                "c06": 1006,
+                "c07": 1007,
+                "c08": 1008,
+                "c09": 1009,
+                "c10": 1010,
+                "c11": 1011,
+                "c12": 1012,
+                "c13": 1013,
+                "c14": 1014,
+                "c15": 1015,
+                "c16": 1016,
+                "c17": 1017,
+                "c18": 1018,
+                "c19": 1019,
+                "c20": 1020,
+                "c21": 1021,
+                "c22": 1022,
+                "c23": 1023,
+                "c24": 1024,
+                "c25": 1025,
+                "c26": 1026,
+                "c27": 1027,
+                "c28": 1028,
+                "c29": 1029,
+                "c30": 1030,
+                "c31": 1031,
+                "c32": 1032,
+                "c33": 1033,
+                "c34": 1034,
+                "c35": 1035,
+                "c36": 1036,
+                "c37": 1037,
+                "c38": 1038,
+                "c39": 1039,
+                "c40": 1040,
+                "c41": 1041,
+                "c42": 1042,
+                "c43": 1043,
+                "c44": 1044,
+                "c45": 1045,
+                "c46": 1046,
+                "c47": 1047,
+                "c48": 1048,
+                "c49": 1049,
+                "c50": 1050,
+                "c51": 1051,
+                "c52": 1052,
+                "c53": 1053,
+                "c54": 1054,
+                "c55": 1055,
+                "c56": 1056,
+                "c57": 1057,
+                "c58": 1058,
+                "c59": 1059,
+                "c60": 1060,
+                "c61": 1061,
+                "c62": 1062,
+                "c63": 1063,
+                "c64": 1064,
+                "c65": 1065,
+                "c66": 1066,
+                "c67": 1067,
+                "c68": 1068,
+                "c69": 1069,
+                "c70": 1070,
+                "c71": 1071,
+                "c72": 1072,
+                "c73": 1073,
+                "c74": 1074,
+                "c75": 1075,
+                "c76": 1076,
+                "c77": 1077,
+                "c78": 1078,
+                "c79": 1079,
+                "c80": 1080,
+                "c81": 1081,
+                "c82": 1082,
+                "c83": 1083,
+                "c84": 1084,
+                "c85": 1085,
+                "c86": 1086,
+                "c87": 1087,
+                "c88": 1088,
+                "c89": 1089,
+                "c90": 1090,
+                "c91": 1091,
+                "c92": 1092,
+                "c93": 1093,
+                "c94": 1094,
+                "c95": 1095,
+                "c96": 1096,
+                "c97": 1097,
+                "c98": 1098,
+                "c99": 1099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 2,
+                "c01": 2001,
+                "c02": 2002,
+                "c03": 2003,
+                "c04": 2004,
+                "c05": 2005,
+                "c06": 2006,
+                "c07": 2007,
+                "c08": 2008,
+                "c09": 2009,
+                "c10": 2010,
+                "c11": 2011,
+                "c12": 2012,
+                "c13": 2013,
+                "c14": 2014,
+                "c15": 2015,
+                "c16": 2016,
+                "c17": 2017,
+                "c18": 2018,
+                "c19": 2019,
+                "c20": 2020,
+                "c21": 2021,
+                "c22": 2022,
+                "c23": 2023,
+                "c24": 2024,
+                "c25": 2025,
+                "c26": 2026,
+                "c27": 2027,
+                "c28": 2028,
+                "c29": 2029,
+                "c30": 2030,
+                "c31": 2031,
+                "c32": 2032,
+                "c33": 2033,
+                "c34": 2034,
+                "c35": 2035,
+                "c36": 2036,
+                "c37": 2037,
+                "c38": 2038,
+                "c39": 2039,
+                "c40": 2040,
+                "c41": 2041,
+                "c42": 2042,
+                "c43": 2043,
+                "c44": 2044,
+                "c45": 2045,
+                "c46": 2046,
+                "c47": 2047,
+                "c48": 2048,
+                "c49": 2049,
+                "c50": 2050,
+                "c51": 2051,
+                "c52": 2052,
+                "c53": 2053,
+                "c54": 2054,
+                "c55": 2055,
+                "c56": 2056,
+                "c57": 2057,
+                "c58": 2058,
+                "c59": 2059,
+                "c60": 2060,
+                "c61": 2061,
+                "c62": 2062,
+                "c63": 2063,
+                "c64": 2064,
+                "c65": 2065,
+                "c66": 2066,
+                "c67": 2067,
+                "c68": 2068,
+                "c69": 2069,
+                "c70": 2070,
+                "c71": 2071,
+                "c72": 2072,
+                "c73": 2073,
+                "c74": 2074,
+                "c75": 2075,
+                "c76": 2076,
+                "c77": 2077,
+                "c78": 2078,
+                "c79": 2079,
+                "c80": 2080,
+                "c81": 2081,
+                "c82": 2082,
+                "c83": 2083,
+                "c84": 2084,
+                "c85": 2085,
+                "c86": 2086,
+                "c87": 2087,
+                "c88": 2088,
+                "c89": 2089,
+                "c90": 2090,
+                "c91": 2091,
+                "c92": 2092,
+                "c93": 2093,
+                "c94": 2094,
+                "c95": 2095,
+                "c96": 2096,
+                "c97": 2097,
+                "c98": 2098,
+                "c99": 2099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 3,
+                "c01": 3001,
+                "c02": 3002,
+                "c03": 3003,
+                "c04": 3004,
+                "c05": 3005,
+                "c06": 3006,
+                "c07": 3007,
+                "c08": 3008,
+                "c09": 3009,
+                "c10": 3010,
+                "c11": 3011,
+                "c12": 3012,
+                "c13": 3013,
+                "c14": 3014,
+                "c15": 3015,
+                "c16": 3016,
+                "c17": 3017,
+                "c18": 3018,
+                "c19": 3019,
+                "c20": 3020,
+                "c21": 3021,
+                "c22": 3022,
+                "c23": 3023,
+                "c24": 3024,
+                "c25": 3025,
+                "c26": 3026,
+                "c27": 3027,
+                "c28": 3028,
+                "c29": 3029,
+                "c30": 3030,
+                "c31": 3031,
+                "c32": 3032,
+                "c33": 3033,
+                "c34": 3034,
+                "c35": 3035,
+                "c36": 3036,
+                "c37": 3037,
+                "c38": 3038,
+                "c39": 3039,
+                "c40": 3040,
+                "c41": 3041,
+                "c42": 3042,
+                "c43": 3043,
+                "c44": 3044,
+                "c45": 3045,
+                "c46": 3046,
+                "c47": 3047,
+                "c48": 3048,
+                "c49": 3049,
+                "c50": 3050,
+                "c51": 3051,
+                "c52": 3052,
+                "c53": 3053,
+                "c54": 3054,
+                "c55": 3055,
+                "c56": 3056,
+                "c57": 3057,
+                "c58": 3058,
+                "c59": 3059,
+                "c60": 3060,
+                "c61": 3061,
+                "c62": 3062,
+                "c63": 3063,
+                "c64": 3064,
+                "c65": 3065,
+                "c66": 3066,
+                "c67": 3067,
+                "c68": 3068,
+                "c69": 3069,
+                "c70": 3070,
+                "c71": 3071,
+                "c72": 3072,
+                "c73": 3073,
+                "c74": 3074,
+                "c75": 3075,
+                "c76": 3076,
+                "c77": 3077,
+                "c78": 3078,
+                "c79": 3079,
+                "c80": 3080,
+                "c81": 3081,
+                "c82": 3082,
+                "c83": 3083,
+                "c84": 3084,
+                "c85": 3085,
+                "c86": 3086,
+                "c87": 3087,
+                "c88": 3088,
+                "c89": 3089,
+                "c90": 3090,
+                "c91": 3091,
+                "c92": 3092,
+                "c93": 3093,
+                "c94": 3094,
+                "c95": 3095,
+                "c96": 3096,
+                "c97": 3097,
+                "c98": 3098,
+                "c99": 3099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 4,
+                "c01": 4001,
+                "c02": 4002,
+                "c03": 4003,
+                "c04": 4004,
+                "c05": 4005,
+                "c06": 4006,
+                "c07": 4007,
+                "c08": 4008,
+                "c09": 4009,
+                "c10": 4010,
+                "c11": 4011,
+                "c12": 4012,
+                "c13": 4013,
+                "c14": 4014,
+                "c15": 4015,
+                "c16": 4016,
+                "c17": 4017,
+                "c18": 4018,
+                "c19": 4019,
+                "c20": 4020,
+                "c21": 4021,
+                "c22": 4022,
+                "c23": 4023,
+                "c24": 4024,
+                "c25": 4025,
+                "c26": 4026,
+                "c27": 4027,
+                "c28": 4028,
+                "c29": 4029,
+                "c30": 4030,
+                "c31": 4031,
+                "c32": 4032,
+                "c33": 4033,
+                "c34": 4034,
+                "c35": 4035,
+                "c36": 4036,
+                "c37": 4037,
+                "c38": 4038,
+                "c39": 4039,
+                "c40": 4040,
+                "c41": 4041,
+                "c42": 4042,
+                "c43": 4043,
+                "c44": 4044,
+                "c45": 4045,
+                "c46": 4046,
+                "c47": 4047,
+                "c48": 4048,
+                "c49": 4049,
+                "c50": 4050,
+                "c51": 4051,
+                "c52": 4052,
+                "c53": 4053,
+                "c54": 4054,
+                "c55": 4055,
+                "c56": 4056,
+                "c57": 4057,
+                "c58": 4058,
+                "c59": 4059,
+                "c60": 4060,
+                "c61": 4061,
+                "c62": 4062,
+                "c63": 4063,
+                "c64": 4064,
+                "c65": 4065,
+                "c66": 4066,
+                "c67": 4067,
+                "c68": 4068,
+                "c69": 4069,
+                "c70": 4070,
+                "c71": 4071,
+                "c72": 4072,
+                "c73": 4073,
+                "c74": 4074,
+                "c75": 4075,
+                "c76": 4076,
+                "c77": 4077,
+                "c78": 4078,
+                "c79": 4079,
+                "c80": 4080,
+                "c81": 4081,
+                "c82": 4082,
+                "c83": 4083,
+                "c84": 4084,
+                "c85": 4085,
+                "c86": 4086,
+                "c87": 4087,
+                "c88": 4088,
+                "c89": 4089,
+                "c90": 4090,
+                "c91": 4091,
+                "c92": 4092,
+                "c93": 4093,
+                "c94": 4094,
+                "c95": 4095,
+                "c96": 4096,
+                "c97": 4097,
+                "c98": 4098,
+                "c99": 4099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 5,
+                "c01": 5001,
+                "c02": 5002,
+                "c03": 5003,
+                "c04": 5004,
+                "c05": 5005,
+                "c06": 5006,
+                "c07": 5007,
+                "c08": 5008,
+                "c09": 5009,
+                "c10": 5010,
+                "c11": 5011,
+                "c12": 5012,
+                "c13": 5013,
+                "c14": 5014,
+                "c15": 5015,
+                "c16": 5016,
+                "c17": 5017,
+                "c18": 5018,
+                "c19": 5019,
+                "c20": 5020,
+                "c21": 5021,
+                "c22": 5022,
+                "c23": 5023,
+                "c24": 5024,
+                "c25": 5025,
+                "c26": 5026,
+                "c27": 5027,
+                "c28": 5028,
+                "c29": 5029,
+                "c30": 5030,
+                "c31": 5031,
+                "c32": 5032,
+                "c33": 5033,
+                "c34": 5034,
+                "c35": 5035,
+                "c36": 5036,
+                "c37": 5037,
+                "c38": 5038,
+                "c39": 5039,
+                "c40": 5040,
+                "c41": 5041,
+                "c42": 5042,
+                "c43": 5043,
+                "c44": 5044,
+                "c45": 5045,
+                "c46": 5046,
+                "c47": 5047,
+                "c48": 5048,
+                "c49": 5049,
+                "c50": 5050,
+                "c51": 5051,
+                "c52": 5052,
+                "c53": 5053,
+                "c54": 5054,
+                "c55": 5055,
+                "c56": 5056,
+                "c57": 5057,
+                "c58": 5058,
+                "c59": 5059,
+                "c60": 5060,
+                "c61": 5061,
+                "c62": 5062,
+                "c63": 5063,
+                "c64": 5064,
+                "c65": 5065,
+                "c66": 5066,
+                "c67": 5067,
+                "c68": 5068,
+                "c69": 5069,
+                "c70": 5070,
+                "c71": 5071,
+                "c72": 5072,
+                "c73": 5073,
+                "c74": 5074,
+                "c75": 5075,
+                "c76": 5076,
+                "c77": 5077,
+                "c78": 5078,
+                "c79": 5079,
+                "c80": 5080,
+                "c81": 5081,
+                "c82": 5082,
+                "c83": 5083,
+                "c84": 5084,
+                "c85": 5085,
+                "c86": 5086,
+                "c87": 5087,
+                "c88": 5088,
+                "c89": 5089,
+                "c90": 5090,
+                "c91": 5091,
+                "c92": 5092,
+                "c93": 5093,
+                "c94": 5094,
+                "c95": 5095,
+                "c96": 5096,
+                "c97": 5097,
+                "c98": 5098,
+                "c99": 5099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 6,
+                "c01": 6001,
+                "c02": 6002,
+                "c03": 6003,
+                "c04": 6004,
+                "c05": 6005,
+                "c06": 6006,
+                "c07": 6007,
+                "c08": 6008,
+                "c09": 6009,
+                "c10": 6010,
+                "c11": 6011,
+                "c12": 6012,
+                "c13": 6013,
+                "c14": 6014,
+                "c15": 6015,
+                "c16": 6016,
+                "c17": 6017,
+                "c18": 6018,
+                "c19": 6019,
+                "c20": 6020,
+                "c21": 6021,
+                "c22": 6022,
+                "c23": 6023,
+                "c24": 6024,
+                "c25": 6025,
+                "c26": 6026,
+                "c27": 6027,
+                "c28": 6028,
+                "c29": 6029,
+                "c30": 6030,
+                "c31": 6031,
+                "c32": 6032,
+                "c33": 6033,
+                "c34": 6034,
+                "c35": 6035,
+                "c36": 6036,
+                "c37": 6037,
+                "c38": 6038,
+                "c39": 6039,
+                "c40": 6040,
+                "c41": 6041,
+                "c42": 6042,
+                "c43": 6043,
+                "c44": 6044,
+                "c45": 6045,
+                "c46": 6046,
+                "c47": 6047,
+                "c48": 6048,
+                "c49": 6049,
+                "c50": 6050,
+                "c51": 6051,
+                "c52": 6052,
+                "c53": 6053,
+                "c54": 6054,
+                "c55": 6055,
+                "c56": 6056,
+                "c57": 6057,
+                "c58": 6058,
+                "c59": 6059,
+                "c60": 6060,
+                "c61": 6061,
+                "c62": 6062,
+                "c63": 6063,
+                "c64": 6064,
+                "c65": 6065,
+                "c66": 6066,
+                "c67": 6067,
+                "c68": 6068,
+                "c69": 6069,
+                "c70": 6070,
+                "c71": 6071,
+                "c72": 6072,
+                "c73": 6073,
+                "c74": 6074,
+                "c75": 6075,
+                "c76": 6076,
+                "c77": 6077,
+                "c78": 6078,
+                "c79": 6079,
+                "c80": 6080,
+                "c81": 6081,
+                "c82": 6082,
+                "c83": 6083,
+                "c84": 6084,
+                "c85": 6085,
+                "c86": 6086,
+                "c87": 6087,
+                "c88": 6088,
+                "c89": 6089,
+                "c90": 6090,
+                "c91": 6091,
+                "c92": 6092,
+                "c93": 6093,
+                "c94": 6094,
+                "c95": 6095,
+                "c96": 6096,
+                "c97": 6097,
+                "c98": 6098,
+                "c99": 6099
+              }
+            },
+            {
+              "database": "shop",
+              "table": "wide_100cols",
+              "primary_key": [
+                "c00"
+              ],
+              "op": 1,
+              "op_name": "insert",
+              "before": null,
+              "after": {
+                "c00": 7,
+                "c01": 7001,
+                "c02": 7002,
+                "c03": 7003,
+                "c04": 7004,
+                "c05": 7005,
+                "c06": 7006,
+                "c07": 7007,
+                "c08": 7008,
+                "c09": 7009,
+                "c10": 7010,
+                "c11": 7011,
+                "c12": 7012,
+                "c13": 7013,
+                "c14": 7014,
+                "c15": 7015,
+                "c16": 7016,
+                "c17": 7017,
+                "c18": 7018,
+                "c19": 7019,
+                "c20": 7020,
+                "c21": 7021,
+                "c22": 7022,
+                "c23": 7023,
+                "c24": 7024,
+                "c25": 7025,
+                "c26": 7026,
+                "c27": 7027,
+                "c28": 7028,
+                "c29": 7029,
+                "c30": 7030,
+                "c31": 7031,
+                "c32": 7032,
+                "c33": 7033,
+                "c34": 7034,
+                "c35": 7035,
+                "c36": 7036,
+                "c37": 7037,
+                "c38": 7038,
+                "c39": 7039,
+                "c40": 7040,
+                "c41": 7041,
+                "c42": 7042,
+                "c43": 7043,
+                "c44": 7044,
+                "c45": 7045,
+                "c46": 7046,
+                "c47": 7047,
+                "c48": 7048,
+                "c49": 7049,
+                "c50": 7050,
+                "c51": 7051,
+                "c52": 7052,
+                "c53": 7053,
+                "c54": 7054,
+                "c55": 7055,
+                "c56": 7056,
+                "c57": 7057,
+                "c58": 7058,
+                "c59": 7059,
+                "c60": 7060,
+                "c61": 7061,
+                "c62": 7062,
+                "c63": 7063,
+                "c64": 7064,
+                "c65": 7065,
+                "c66": 7066,
+                "c67": 7067,
+                "c68": 7068,
+                "c69": 7069,
+                "c70": 7070,
+                "c71": 7071,
+                "c72": 7072,
+                "c73": 7073,
+                "c74": 7074,
+                "c75": 7075,
+                "c76": 7076,
+                "c77": 7077,
+                "c78": 7078,
+                "c79": 7079,
+                "c80": 7080,
+                "c81": 7081,
+                "c82": 7082,
+                "c83": 7083,
+                "c84": 7084,
+                "c85": 7085,
+                "c86": 7086,
+                "c87": 7087,
+                "c88": 7088,
+                "c89": 7089,
+                "c90": 7090,
+                "c91": 7091,
+                "c92": 7092,
+                "c93": 7093,
+                "c94": 7094,
+                "c95": 7095,
+                "c96": 7096,
+                "c97": 7097,
+                "c98": 7098,
+                "c99": 7099
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

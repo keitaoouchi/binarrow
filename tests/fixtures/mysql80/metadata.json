@@ -1,0 +1,3003 @@
+{
+  "schema_version": 1,
+  "image": "mysql:8.0",
+  "mysql_series": "8.0",
+  "docker_flags": [
+    "--server-id=1",
+    "--log-bin=mysql-bin",
+    "--binlog-format=ROW",
+    "--binlog-row-image=FULL",
+    "--binlog-row-metadata=FULL",
+    "--binlog-checksum=CRC32",
+    "--binlog-transaction-compression=OFF",
+    "--gtid-mode=ON",
+    "--enforce-gtid-consistency=ON",
+    "--max-allowed-packet=67108864"
+  ],
+  "server": {
+    "version": "8.0.46",
+    "version_comment": "MySQL Community Server - GPL",
+    "server_id": 1,
+    "server_uuid": "5ea1f352-f78c-11f1-9303-d26318ae1bcb",
+    "gtid_executed": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-31"
+  },
+  "variables": {
+    "version": "8.0.46",
+    "version_comment": "MySQL Community Server - GPL",
+    "server_id": 1,
+    "server_uuid": "5ea1f352-f78c-11f1-9303-d26318ae1bcb",
+    "gtid_executed": "",
+    "binlog_format": "ROW",
+    "binlog_row_image": "FULL",
+    "binlog_row_metadata": "FULL",
+    "binlog_checksum": "CRC32",
+    "binlog_transaction_compression": "0",
+    "binlog_row_value_options": "",
+    "gtid_mode": "ON",
+    "enforce_gtid_consistency": "ON",
+    "max_allowed_packet": 67108864,
+    "character_set_server": "utf8mb4",
+    "collation_server": "utf8mb4_0900_ai_ci",
+    "time_zone": "SYSTEM",
+    "default_storage_engine": "InnoDB",
+    "transaction_isolation": "REPEATABLE-READ"
+  },
+  "binary_logs": [
+    {
+      "log_name": "mysql-bin.000001",
+      "file_size": 6146,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000002",
+      "file_size": 890,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000003",
+      "file_size": 2844,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000004",
+      "file_size": 2892,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000005",
+      "file_size": 760,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000006",
+      "file_size": 544,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000007",
+      "file_size": 891,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000008",
+      "file_size": 1076,
+      "encrypted": "No"
+    },
+    {
+      "log_name": "mysql-bin.000009",
+      "file_size": 4336,
+      "encrypted": "No"
+    }
+  ],
+  "total_binlog_bytes": 20379,
+  "final_table_row_counts": {
+    "shop.items_basic": 19,
+    "shop.all_types": 3,
+    "shop.orders": 3,
+    "shop.order_items": 1,
+    "shop.excluded_audit": 1,
+    "shop.temp_reuse": 2,
+    "shop.extra_types": 1,
+    "shop.wide_100cols": 8
+  },
+  "scenarios": {
+    "00_setup": {
+      "sql_file": "sql/00_setup.sql",
+      "binlog_files": [
+        "mysql-bin.000001"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000001",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000001",
+        "position": 6146
+      },
+      "gtid_executed_before": "",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-9",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 157,
+          "info": ""
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 157,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 234,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:1'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 234,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 391,
+          "info": "CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci /* xid=18 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 391,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 470,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:2'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 470,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 694,
+          "info": "use `shop`; CREATE TABLE shop.items_basic (\n    id INT UNSIGNED PRIMARY KEY,\n    payload BLOB NULL,\n    status INT UNSIGNED NOT NULL\n) ENGINE=InnoDB /* xid=21 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 694,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 773,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:3'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 773,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1216,
+          "info": "use `shop`; CREATE TABLE shop.all_types (\n    id BIGINT UNSIGNED PRIMARY KEY,\n    i8 TINYINT,\n    u8 TINYINT UNSIGNED,\n    i16 SMALLINT,\n    u16 SMALLINT UNSIGNED,\n    i24 MEDIUMINT,\n    u24 MEDIUMINT UNSIGNED,\n    i32 INT,\n    u32 INT UNSIGNED,\n    i64 BIGINT,\n    u64 BIGINT UNSIGNED,\n    txt VARCHAR(64) CHARACTER SET utf8mb4,\n    bin VARBINARY(32)\n) ENGINE=InnoDB /* xid=22 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1216,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1295,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:4'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1295,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1551,
+          "info": "use `shop`; CREATE TABLE shop.orders (\n    id INT UNSIGNED PRIMARY KEY,\n    customer_id INT UNSIGNED NOT NULL,\n    status VARCHAR(16) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB /* xid=23 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1551,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1630,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:5'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1630,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1916,
+          "info": "use `shop`; CREATE TABLE shop.order_items (\n    id INT UNSIGNED PRIMARY KEY,\n    order_id INT UNSIGNED NOT NULL,\n    sku VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL,\n    qty INT UNSIGNED NOT NULL\n) ENGINE=InnoDB /* xid=24 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1916,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1995,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:6'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 1995,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2217,
+          "info": "use `shop`; CREATE TABLE shop.excluded_audit (\n    id INT UNSIGNED PRIMARY KEY,\n    msg VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB /* xid=25 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2217,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2296,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:7'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2296,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2489,
+          "info": "use `shop`; CREATE TABLE shop.temp_reuse (\n    id INT UNSIGNED PRIMARY KEY,\n    old_code INT NOT NULL\n) ENGINE=InnoDB /* xid=26 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2489,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2568,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:8'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2568,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2782,
+          "info": "use `shop`; CREATE TABLE shop.extra_types (\n    id INT PRIMARY KEY,\n    dec_col DECIMAL(10,2),\n    dt DATETIME,\n    j JSON\n) ENGINE=InnoDB /* xid=27 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2782,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2861,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:9'"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 2861,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 6099,
+          "info": "use `shop`; CREATE TABLE shop.wide_100cols (\n    c00 INT UNSIGNED PRIMARY KEY,\n    c01 INT UNSIGNED NOT NULL,\n    c02 INT UNSIGNED NOT NULL,\n    c03 INT UNSIGNED NOT NULL,\n    c04 INT UNSIGNED NOT NULL,\n    c05 INT UNSIGNED NOT NULL,\n    c06 INT UNSIGNED NOT NULL,\n    c07 INT UNSIGNED NOT NULL,\n    c08 INT UNSIGNED NOT NULL,\n    c09 INT UNSIGNED NOT NULL,\n    c10 INT UNSIGNED NOT NULL,\n    c11 INT UNSIGNED NOT NULL,\n    c12 INT UNSIGNED NOT NULL,\n    c13 INT UNSIGNED NOT NULL,\n    c14 INT UNSIGNED NOT NULL,\n    c15 INT UNSIGNED NOT NULL,\n    c16 INT UNSIGNED NOT NULL,\n    c17 INT UNSIGNED NOT NULL,\n    c18 INT UNSIGNED NOT NULL,\n    c19 INT UNSIGNED NOT NULL,\n    c20 INT UNSIGNED NOT NULL,\n    c21 INT UNSIGNED NOT NULL,\n    c22 INT UNSIGNED NOT NULL,\n    c23 INT UNSIGNED NOT NULL,\n    c24 INT UNSIGNED NOT NULL,\n    c25 INT UNSIGNED NOT NULL,\n    c26 INT UNSIGNED NOT NULL,\n    c27 INT UNSIGNED NOT NULL,\n    c28 INT UNSIGNED NOT NULL,\n    c29 INT UNSIGNED NOT NULL,\n    c30 INT UNSIGNED NOT NULL,\n    c31 INT UNSIGNED NOT NULL,\n    c32 INT UNSIGNED NOT NULL,\n    c33 INT UNSIGNED NOT NULL,\n    c34 INT UNSIGNED NOT NULL,\n    c35 INT UNSIGNED NOT NULL,\n    c36 INT UNSIGNED NOT NULL,\n    c37 INT UNSIGNED NOT NULL,\n    c38 INT UNSIGNED NOT NULL,\n    c39 INT UNSIGNED NOT NULL,\n    c40 INT UNSIGNED NOT NULL,\n    c41 INT UNSIGNED NOT NULL,\n    c42 INT UNSIGNED NOT NULL,\n    c43 INT UNSIGNED NOT NULL,\n    c44 INT UNSIGNED NOT NULL,\n    c45 INT UNSIGNED NOT NULL,\n    c46 INT UNSIGNED NOT NULL,\n    c47 INT UNSIGNED NOT NULL,\n    c48 INT UNSIGNED NOT NULL,\n    c49 INT UNSIGNED NOT NULL,\n    c50 INT UNSIGNED NOT NULL,\n    c51 INT UNSIGNED NOT NULL,\n    c52 INT UNSIGNED NOT NULL,\n    c53 INT UNSIGNED NOT NULL,\n    c54 INT UNSIGNED NOT NULL,\n    c55 INT UNSIGNED NOT NULL,\n    c56 INT UNSIGNED NOT NULL,\n    c57 INT UNSIGNED NOT NULL,\n    c58 INT UNSIGNED NOT NULL,\n    c59 INT UNSIGNED NOT NULL,\n    c60 INT UNSIGNED NOT NULL,\n    c61 INT UNSIGNED NOT NULL,\n    c62 INT UNSIGNED NOT NULL,\n    c63 INT UNSIGNED NOT NULL,\n    c64 INT UNSIGNED NOT NULL,\n    c65 INT UNSIGNED NOT NULL,\n    c66 INT UNSIGNED NOT NULL,\n    c67 INT UNSIGNED NOT NULL,\n    c68 INT UNSIGNED NOT NULL,\n    c69 INT UNSIGNED NOT NULL,\n    c70 INT UNSIGNED NOT NULL,\n    c71 INT UNSIGNED NOT NULL,\n    c72 INT UNSIGNED NOT NULL,\n    c73 INT UNSIGNED NOT NULL,\n    c74 INT UNSIGNED NOT NULL,\n    c75 INT UNSIGNED NOT NULL,\n    c76 INT UNSIGNED NOT NULL,\n    c77 INT UNSIGNED NOT NULL,\n    c78 INT UNSIGNED NOT NULL,\n    c79 INT UNSIGNED NOT NULL,\n    c80 INT UNSIGNED NOT NULL,\n    c81 INT UNSIGNED NOT NULL,\n    c82 INT UNSIGNED NOT NULL,\n    c83 INT UNSIGNED NOT NULL,\n    c84 INT UNSIGNED NOT NULL,\n    c85 INT UNSIGNED NOT NULL,\n    c86 INT UNSIGNED NOT NULL,\n    c87 INT UNSIGNED NOT NULL,\n    c88 INT UNSIGNED NOT NULL,\n    c89 INT UNSIGNED NOT NULL,\n    c90 INT UNSIGNED NOT NULL,\n    c91 INT UNSIGNED NOT NULL,\n    c92 INT UNSIGNED NOT NULL,\n    c93 INT UNSIGNED NOT NULL,\n    c94 INT UNSIGNED NOT NULL,\n    c95 INT UNSIGNED NOT NULL,\n    c96 INT UNSIGNED NOT NULL,\n    c97 INT UNSIGNED NOT NULL,\n    c98 INT UNSIGNED NOT NULL,\n    c99 INT UNSIGNED NOT NULL\n) ENGINE=InnoDB /* xid=28 */"
+        },
+        {
+          "log_name": "mysql-bin.000001",
+          "pos": 6099,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 6146,
+          "info": "mysql-bin.000002;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000001": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 157,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 31
+          },
+          {
+            "pos": 157,
+            "end_log_pos": 234,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 77
+          },
+          {
+            "pos": 234,
+            "end_log_pos": 391,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 157,
+            "database": "shop",
+            "sql": "CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci",
+            "charset_id": 255
+          },
+          {
+            "pos": 391,
+            "end_log_pos": 470,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 470,
+            "end_log_pos": 694,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 224,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.items_basic (\n    id INT UNSIGNED PRIMARY KEY,\n    payload BLOB NULL,\n    status INT UNSIGNED NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 694,
+            "end_log_pos": 773,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 773,
+            "end_log_pos": 1216,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 443,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.all_types (\n    id BIGINT UNSIGNED PRIMARY KEY,\n    i8 TINYINT,\n    u8 TINYINT UNSIGNED,\n    i16 SMALLINT,\n    u16 SMALLINT UNSIGNED,\n    i24 MEDIUMINT,\n    u24 MEDIUMINT UNSIGNED,\n    i32 INT,\n    u32 INT UNSIGNED,\n    i64 BIGINT,\n    u64 BIGINT UNSIGNED,\n    txt VARCHAR(64) CHARACTER SET utf8mb4,\n    bin VARBINARY(32)\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 1216,
+            "end_log_pos": 1295,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1295,
+            "end_log_pos": 1551,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 256,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.orders (\n    id INT UNSIGNED PRIMARY KEY,\n    customer_id INT UNSIGNED NOT NULL,\n    status VARCHAR(16) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 1551,
+            "end_log_pos": 1630,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1630,
+            "end_log_pos": 1916,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 286,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.order_items (\n    id INT UNSIGNED PRIMARY KEY,\n    order_id INT UNSIGNED NOT NULL,\n    sku VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL,\n    qty INT UNSIGNED NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 1916,
+            "end_log_pos": 1995,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1995,
+            "end_log_pos": 2217,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 222,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.excluded_audit (\n    id INT UNSIGNED PRIMARY KEY,\n    msg VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 2217,
+            "end_log_pos": 2296,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2296,
+            "end_log_pos": 2489,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 193,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.temp_reuse (\n    id INT UNSIGNED PRIMARY KEY,\n    old_code INT NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 2489,
+            "end_log_pos": 2568,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2568,
+            "end_log_pos": 2782,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 214,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.extra_types (\n    id INT PRIMARY KEY,\n    dec_col DECIMAL(10,2),\n    dt DATETIME,\n    j JSON\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 2782,
+            "end_log_pos": 2861,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2861,
+            "end_log_pos": 6099,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 3238,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.wide_100cols (\n    c00 INT UNSIGNED PRIMARY KEY,\n    c01 INT UNSIGNED NOT NULL,\n    c02 INT UNSIGNED NOT NULL,\n    c03 INT UNSIGNED NOT NULL,\n    c04 INT UNSIGNED NOT NULL,\n    c05 INT UNSIGNED NOT NULL,\n    c06 INT UNSIGNED NOT NULL,\n    c07 INT UNSIGNED NOT NULL,\n    c08 INT UNSIGNED NOT NULL,\n    c09 INT UNSIGNED NOT NULL,\n    c10 INT UNSIGNED NOT NULL,\n    c11 INT UNSIGNED NOT NULL,\n    c12 INT UNSIGNED NOT NULL,\n    c13 INT UNSIGNED NOT NULL,\n    c14 INT UNSIGNED NOT NULL,\n    c15 INT UNSIGNED NOT NULL,\n    c16 INT UNSIGNED NOT NULL,\n    c17 INT UNSIGNED NOT NULL,\n    c18 INT UNSIGNED NOT NULL,\n    c19 INT UNSIGNED NOT NULL,\n    c20 INT UNSIGNED NOT NULL,\n    c21 INT UNSIGNED NOT NULL,\n    c22 INT UNSIGNED NOT NULL,\n    c23 INT UNSIGNED NOT NULL,\n    c24 INT UNSIGNED NOT NULL,\n    c25 INT UNSIGNED NOT NULL,\n    c26 INT UNSIGNED NOT NULL,\n    c27 INT UNSIGNED NOT NULL,\n    c28 INT UNSIGNED NOT NULL,\n    c29 INT UNSIGNED NOT NULL,\n    c30 INT UNSIGNED NOT NULL,\n    c31 INT UNSIGNED NOT NULL,\n    c32 INT UNSIGNED NOT NULL,\n    c33 INT UNSIGNED NOT NULL,\n    c34 INT UNSIGNED NOT NULL,\n    c35 INT UNSIGNED NOT NULL,\n    c36 INT UNSIGNED NOT NULL,\n    c37 INT UNSIGNED NOT NULL,\n    c38 INT UNSIGNED NOT NULL,\n    c39 INT UNSIGNED NOT NULL,\n    c40 INT UNSIGNED NOT NULL,\n    c41 INT UNSIGNED NOT NULL,\n    c42 INT UNSIGNED NOT NULL,\n    c43 INT UNSIGNED NOT NULL,\n    c44 INT UNSIGNED NOT NULL,\n    c45 INT UNSIGNED NOT NULL,\n    c46 INT UNSIGNED NOT NULL,\n    c47 INT UNSIGNED NOT NULL,\n    c48 INT UNSIGNED NOT NULL,\n    c49 INT UNSIGNED NOT NULL,\n    c50 INT UNSIGNED NOT NULL,\n    c51 INT UNSIGNED NOT NULL,\n    c52 INT UNSIGNED NOT NULL,\n    c53 INT UNSIGNED NOT NULL,\n    c54 INT UNSIGNED NOT NULL,\n    c55 INT UNSIGNED NOT NULL,\n    c56 INT UNSIGNED NOT NULL,\n    c57 INT UNSIGNED NOT NULL,\n    c58 INT UNSIGNED NOT NULL,\n    c59 INT UNSIGNED NOT NULL,\n    c60 INT UNSIGNED NOT NULL,\n    c61 INT UNSIGNED NOT NULL,\n    c62 INT UNSIGNED NOT NULL,\n    c63 INT UNSIGNED NOT NULL,\n    c64 INT UNSIGNED NOT NULL,\n    c65 INT UNSIGNED NOT NULL,\n    c66 INT UNSIGNED NOT NULL,\n    c67 INT UNSIGNED NOT NULL,\n    c68 INT UNSIGNED NOT NULL,\n    c69 INT UNSIGNED NOT NULL,\n    c70 INT UNSIGNED NOT NULL,\n    c71 INT UNSIGNED NOT NULL,\n    c72 INT UNSIGNED NOT NULL,\n    c73 INT UNSIGNED NOT NULL,\n    c74 INT UNSIGNED NOT NULL,\n    c75 INT UNSIGNED NOT NULL,\n    c76 INT UNSIGNED NOT NULL,\n    c77 INT UNSIGNED NOT NULL,\n    c78 INT UNSIGNED NOT NULL,\n    c79 INT UNSIGNED NOT NULL,\n    c80 INT UNSIGNED NOT NULL,\n    c81 INT UNSIGNED NOT NULL,\n    c82 INT UNSIGNED NOT NULL,\n    c83 INT UNSIGNED NOT NULL,\n    c84 INT UNSIGNED NOT NULL,\n    c85 INT UNSIGNED NOT NULL,\n    c86 INT UNSIGNED NOT NULL,\n    c87 INT UNSIGNED NOT NULL,\n    c88 INT UNSIGNED NOT NULL,\n    c89 INT UNSIGNED NOT NULL,\n    c90 INT UNSIGNED NOT NULL,\n    c91 INT UNSIGNED NOT NULL,\n    c92 INT UNSIGNED NOT NULL,\n    c93 INT UNSIGNED NOT NULL,\n    c94 INT UNSIGNED NOT NULL,\n    c95 INT UNSIGNED NOT NULL,\n    c96 INT UNSIGNED NOT NULL,\n    c97 INT UNSIGNED NOT NULL,\n    c98 INT UNSIGNED NOT NULL,\n    c99 INT UNSIGNED NOT NULL\n) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 6099,
+            "end_log_pos": 6146,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "01_basic_insert": {
+      "sql_file": "sql/01_basic_insert.sql",
+      "binlog_files": [
+        "mysql-bin.000002"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000002",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000002",
+        "position": 890
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-9",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-10",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-9"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:10'"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 440,
+          "info": "table_id: 101 (shop.items_basic)"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 440,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 812,
+          "info": "table_id: 101 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 812,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 843,
+          "info": "COMMIT /* xid=52 */"
+        },
+        {
+          "log_name": "mysql-bin.000002",
+          "pos": 843,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 890,
+          "info": "mysql-bin.000003;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000002": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 440,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 89
+          },
+          {
+            "pos": 440,
+            "end_log_pos": 812,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 372,
+            "rows_bitmap": {
+              "col_count": 3,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 812,
+            "end_log_pos": 843,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 843,
+            "end_log_pos": 890,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "02_types_and_mutations": {
+      "sql_file": "sql/02_types_and_mutations.sql",
+      "binlog_files": [
+        "mysql-bin.000003"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000003",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000003",
+        "position": 2844
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-10",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-16",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-10"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:11'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 488,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 488,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 573,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 573,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 604,
+          "info": "COMMIT /* xid=77 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 604,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 683,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:12'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 683,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 758,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 758,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 895,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 895,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 989,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 989,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1020,
+          "info": "COMMIT /* xid=80 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1020,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1099,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:13'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1099,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1174,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1174,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 1311,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1311,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 1414,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1414,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1445,
+          "info": "COMMIT /* xid=83 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1445,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1524,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:14'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1524,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1608,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1608,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 1745,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1745,
+          "event_type": "Update_rows",
+          "server_id": 1,
+          "end_log_pos": 1903,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1903,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1934,
+          "info": "COMMIT /* xid=86 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 1934,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2013,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:15'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2013,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2097,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2097,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 2234,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2234,
+          "event_type": "Update_rows",
+          "server_id": 1,
+          "end_log_pos": 2398,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2398,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 2429,
+          "info": "COMMIT /* xid=89 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2429,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2508,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:16'"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2508,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2583,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2583,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 2720,
+          "info": "table_id: 103 (shop.all_types)"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2720,
+          "event_type": "Delete_rows",
+          "server_id": 1,
+          "end_log_pos": 2766,
+          "info": "table_id: 103 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2766,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 2797,
+          "info": "COMMIT /* xid=92 */"
+        },
+        {
+          "log_name": "mysql-bin.000003",
+          "pos": 2797,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 2844,
+          "info": "mysql-bin.000004;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000003": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 488,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 488,
+            "end_log_pos": 573,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 85,
+            "rows_bitmap": {
+              "col_count": 13,
+              "bitmap_a_hex": "ffff"
+            }
+          },
+          {
+            "pos": 573,
+            "end_log_pos": 604,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 604,
+            "end_log_pos": 683,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 683,
+            "end_log_pos": 758,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 758,
+            "end_log_pos": 895,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 895,
+            "end_log_pos": 989,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 94,
+            "rows_bitmap": {
+              "col_count": 13,
+              "bitmap_a_hex": "ffff"
+            }
+          },
+          {
+            "pos": 989,
+            "end_log_pos": 1020,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1020,
+            "end_log_pos": 1099,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1099,
+            "end_log_pos": 1174,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 1174,
+            "end_log_pos": 1311,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 1311,
+            "end_log_pos": 1414,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 103,
+            "rows_bitmap": {
+              "col_count": 13,
+              "bitmap_a_hex": "ffff"
+            }
+          },
+          {
+            "pos": 1414,
+            "end_log_pos": 1445,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1445,
+            "end_log_pos": 1524,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1524,
+            "end_log_pos": 1608,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 84,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 1608,
+            "end_log_pos": 1745,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 1745,
+            "end_log_pos": 1903,
+            "event_type_code": 31,
+            "event_type": "Update_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 158,
+            "rows_bitmap": {
+              "col_count": 13,
+              "bitmap_a_hex": "ffff",
+              "bitmap_b_hex": "ffff"
+            }
+          },
+          {
+            "pos": 1903,
+            "end_log_pos": 1934,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1934,
+            "end_log_pos": 2013,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2013,
+            "end_log_pos": 2097,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 84,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 2097,
+            "end_log_pos": 2234,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 2234,
+            "end_log_pos": 2398,
+            "event_type_code": 31,
+            "event_type": "Update_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 164,
+            "rows_bitmap": {
+              "col_count": 13,
+              "bitmap_a_hex": "ffff",
+              "bitmap_b_hex": "ffff"
+            }
+          },
+          {
+            "pos": 2398,
+            "end_log_pos": 2429,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 2429,
+            "end_log_pos": 2508,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2508,
+            "end_log_pos": 2583,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 2583,
+            "end_log_pos": 2720,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 137
+          },
+          {
+            "pos": 2720,
+            "end_log_pos": 2766,
+            "event_type_code": 32,
+            "event_type": "Delete_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 46
+          },
+          {
+            "pos": 2766,
+            "end_log_pos": 2797,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 2797,
+            "end_log_pos": 2844,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "03_multitable_ddl_rotate": {
+      "sql_file": "sql/03_multitable_ddl_rotate.sql",
+      "binlog_files": [
+        "mysql-bin.000004",
+        "mysql-bin.000005"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000004",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000005",
+        "position": 760
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-16",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-25",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-16"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:17'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 442,
+          "info": "table_id: 104 (shop.orders)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 442,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 494,
+          "info": "table_id: 104 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 494,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 589,
+          "info": "table_id: 105 (shop.order_items)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 589,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 643,
+          "info": "table_id: 105 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 643,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 734,
+          "info": "table_id: 104 (shop.orders)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 734,
+          "event_type": "Update_rows",
+          "server_id": 1,
+          "end_log_pos": 806,
+          "info": "table_id: 104 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 806,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 837,
+          "info": "COMMIT /* xid=120 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 837,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 916,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:18'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 916,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 991,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 991,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 1074,
+          "info": "table_id: 106 (shop.excluded_audit)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1074,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 1129,
+          "info": "table_id: 106 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1129,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1160,
+          "info": "COMMIT /* xid=125 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1160,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1237,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:19'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1237,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1381,
+          "info": "use `shop`; ALTER TABLE shop.orders ADD COLUMN note VARCHAR(32) NULL /* xid=127 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1381,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1460,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:20'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1460,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1535,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1535,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 1634,
+          "info": "table_id: 107 (shop.orders)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1634,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 1691,
+          "info": "table_id: 107 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1691,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1722,
+          "info": "COMMIT /* xid=129 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1722,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 1801,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:21'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1801,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 1876,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1876,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 1953,
+          "info": "table_id: 108 (shop.temp_reuse)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1953,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 1997,
+          "info": "table_id: 108 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 1997,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 2028,
+          "info": "COMMIT /* xid=132 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2028,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2105,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:22'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2105,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2240,
+          "info": "use `shop`; DROP TABLE `temp_reuse` /* generated by server */ /* xid=134 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2240,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2319,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:23'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2319,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2518,
+          "info": "use `shop`; CREATE TABLE shop.temp_reuse (id INT UNSIGNED PRIMARY KEY, val VARCHAR(16) CHARACTER SET utf8mb4) ENGINE=InnoDB /* xid=135 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2518,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 2597,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:24'"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2597,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 2672,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2672,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 2751,
+          "info": "table_id: 111 (shop.temp_reuse)"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2751,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 2814,
+          "info": "table_id: 111 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2814,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 2845,
+          "info": "COMMIT /* xid=137 */"
+        },
+        {
+          "log_name": "mysql-bin.000004",
+          "pos": 2845,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 2892,
+          "info": "mysql-bin.000005;pos=4"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-24"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:25'"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 450,
+          "info": "table_id: 107 (shop.orders)"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 450,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 502,
+          "info": "table_id: 107 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 502,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 601,
+          "info": "table_id: 107 (shop.orders)"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 601,
+          "event_type": "Update_rows",
+          "server_id": 1,
+          "end_log_pos": 682,
+          "info": "table_id: 107 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 682,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 713,
+          "info": "COMMIT /* xid=141 */"
+        },
+        {
+          "log_name": "mysql-bin.000005",
+          "pos": 713,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 760,
+          "info": "mysql-bin.000006;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000004": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 442,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 91
+          },
+          {
+            "pos": 442,
+            "end_log_pos": 494,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 52,
+            "rows_bitmap": {
+              "col_count": 3,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 494,
+            "end_log_pos": 589,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 95
+          },
+          {
+            "pos": 589,
+            "end_log_pos": 643,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 54,
+            "rows_bitmap": {
+              "col_count": 4,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 643,
+            "end_log_pos": 734,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 91
+          },
+          {
+            "pos": 734,
+            "end_log_pos": 806,
+            "event_type_code": 31,
+            "event_type": "Update_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 72,
+            "rows_bitmap": {
+              "col_count": 3,
+              "bitmap_a_hex": "ff",
+              "bitmap_b_hex": "ff"
+            }
+          },
+          {
+            "pos": 806,
+            "end_log_pos": 837,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 837,
+            "end_log_pos": 916,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 916,
+            "end_log_pos": 991,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 991,
+            "end_log_pos": 1074,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 83
+          },
+          {
+            "pos": 1074,
+            "end_log_pos": 1129,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 55,
+            "rows_bitmap": {
+              "col_count": 2,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 1129,
+            "end_log_pos": 1160,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1160,
+            "end_log_pos": 1237,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 77
+          },
+          {
+            "pos": 1237,
+            "end_log_pos": 1381,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 144,
+            "database": "shop",
+            "sql": "ALTER TABLE shop.orders ADD COLUMN note VARCHAR(32) NULL",
+            "charset_id": 255
+          },
+          {
+            "pos": 1381,
+            "end_log_pos": 1460,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1460,
+            "end_log_pos": 1535,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 1535,
+            "end_log_pos": 1634,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 99
+          },
+          {
+            "pos": 1634,
+            "end_log_pos": 1691,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 57,
+            "rows_bitmap": {
+              "col_count": 4,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 1691,
+            "end_log_pos": 1722,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1722,
+            "end_log_pos": 1801,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 1801,
+            "end_log_pos": 1876,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 1876,
+            "end_log_pos": 1953,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 77
+          },
+          {
+            "pos": 1953,
+            "end_log_pos": 1997,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 44,
+            "rows_bitmap": {
+              "col_count": 2,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 1997,
+            "end_log_pos": 2028,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 2028,
+            "end_log_pos": 2105,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 77
+          },
+          {
+            "pos": 2105,
+            "end_log_pos": 2240,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 4,
+            "size": 135,
+            "database": "shop",
+            "sql": "DROP TABLE `temp_reuse` /* generated by server */",
+            "charset_id": 255
+          },
+          {
+            "pos": 2240,
+            "end_log_pos": 2319,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2319,
+            "end_log_pos": 2518,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 0,
+            "size": 199,
+            "database": "shop",
+            "sql": "CREATE TABLE shop.temp_reuse (id INT UNSIGNED PRIMARY KEY, val VARCHAR(16) CHARACTER SET utf8mb4) ENGINE=InnoDB",
+            "charset_id": 255
+          },
+          {
+            "pos": 2518,
+            "end_log_pos": 2597,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2597,
+            "end_log_pos": 2672,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 2672,
+            "end_log_pos": 2751,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 2751,
+            "end_log_pos": 2814,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 63,
+            "rows_bitmap": {
+              "col_count": 2,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 2814,
+            "end_log_pos": 2845,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 2845,
+            "end_log_pos": 2892,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ],
+        "mysql-bin.000005": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 450,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 99
+          },
+          {
+            "pos": 450,
+            "end_log_pos": 502,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 52,
+            "rows_bitmap": {
+              "col_count": 4,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 502,
+            "end_log_pos": 601,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 99
+          },
+          {
+            "pos": 601,
+            "end_log_pos": 682,
+            "event_type_code": 31,
+            "event_type": "Update_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 81,
+            "rows_bitmap": {
+              "col_count": 4,
+              "bitmap_a_hex": "ff",
+              "bitmap_b_hex": "ff"
+            }
+          },
+          {
+            "pos": 682,
+            "end_log_pos": 713,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 713,
+            "end_log_pos": 760,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "04a_compressed": {
+      "sql_file": "sql/04a_compressed.sql",
+      "binlog_files": [
+        "mysql-bin.000006"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000006",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000006",
+        "position": 544
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-25",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-26",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-25"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:26'"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 276,
+          "event_type": "Transaction_payload",
+          "server_id": 1,
+          "end_log_pos": 497,
+          "info": "compression='ZSTD', decompressed_size=364 bytes"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 497,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 497,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 497,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 497,
+          "info": "table_id: 101 (shop.items_basic)"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 497,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 497,
+          "info": "table_id: 101 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 497,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 497,
+          "info": "COMMIT /* xid=171 */"
+        },
+        {
+          "log_name": "mysql-bin.000006",
+          "pos": 497,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 544,
+          "info": "mysql-bin.000007;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000006": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 497,
+            "event_type_code": 40,
+            "event_type": "Transaction_payload",
+            "server_id": 1,
+            "flags": 0,
+            "size": 221
+          },
+          {
+            "pos": 497,
+            "end_log_pos": 544,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "04b_minimal_image": {
+      "sql_file": "sql/04b_minimal_image.sql",
+      "binlog_files": [
+        "mysql-bin.000007"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000007",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000007",
+        "position": 891
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-26",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-28",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-26"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:27'"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 440,
+          "info": "table_id: 101 (shop.items_basic)"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 440,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 484,
+          "info": "table_id: 101 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 484,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 515,
+          "info": "COMMIT /* xid=198 */"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 515,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 594,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:28'"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 594,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 678,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 678,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 767,
+          "info": "table_id: 101 (shop.items_basic)"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 767,
+          "event_type": "Update_rows",
+          "server_id": 1,
+          "end_log_pos": 813,
+          "info": "table_id: 101 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 813,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 844,
+          "info": "COMMIT /* xid=201 */"
+        },
+        {
+          "log_name": "mysql-bin.000007",
+          "pos": 844,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 891,
+          "info": "mysql-bin.000008;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000007": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 440,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 89
+          },
+          {
+            "pos": 440,
+            "end_log_pos": 484,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 44,
+            "rows_bitmap": {
+              "col_count": 3,
+              "bitmap_a_hex": "05"
+            }
+          },
+          {
+            "pos": 484,
+            "end_log_pos": 515,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 515,
+            "end_log_pos": 594,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 594,
+            "end_log_pos": 678,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 84,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 678,
+            "end_log_pos": 767,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 89
+          },
+          {
+            "pos": 767,
+            "end_log_pos": 813,
+            "event_type_code": 31,
+            "event_type": "Update_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 46,
+            "rows_bitmap": {
+              "col_count": 3,
+              "bitmap_a_hex": "01",
+              "bitmap_b_hex": "04"
+            }
+          },
+          {
+            "pos": 813,
+            "end_log_pos": 844,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 844,
+            "end_log_pos": 891,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "04c_unsupported_types": {
+      "sql_file": "sql/04c_unsupported_types.sql",
+      "binlog_files": [
+        "mysql-bin.000008"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000008",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000008",
+        "position": 1076
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-28",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-30",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-28"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:29'"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 359,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 359,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 447,
+          "info": "table_id: 112 (shop.extra_types)"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 447,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 566,
+          "info": "table_id: 112 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 566,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 597,
+          "info": "COMMIT /* xid=227 */"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 597,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 676,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:30'"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 676,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 760,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 760,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 848,
+          "info": "table_id: 112 (shop.extra_types)"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 848,
+          "event_type": "Update_rows_partial",
+          "server_id": 1,
+          "end_log_pos": 998,
+          "info": "table_id: 112 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 998,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 1029,
+          "info": "COMMIT /* xid=231 */"
+        },
+        {
+          "log_name": "mysql-bin.000008",
+          "pos": 1029,
+          "event_type": "Rotate",
+          "server_id": 1,
+          "end_log_pos": 1076,
+          "info": "mysql-bin.000009;pos=4"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000008": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 0,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 359,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 83,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 359,
+            "end_log_pos": 447,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 88
+          },
+          {
+            "pos": 447,
+            "end_log_pos": 566,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 119,
+            "rows_bitmap": {
+              "col_count": 4,
+              "bitmap_a_hex": "ff"
+            }
+          },
+          {
+            "pos": 566,
+            "end_log_pos": 597,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 597,
+            "end_log_pos": 676,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 676,
+            "end_log_pos": 760,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 84,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 760,
+            "end_log_pos": 848,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 88
+          },
+          {
+            "pos": 848,
+            "end_log_pos": 998,
+            "event_type_code": 39,
+            "event_type": "Update_rows_partial",
+            "server_id": 1,
+            "flags": 0,
+            "size": 150
+          },
+          {
+            "pos": 998,
+            "end_log_pos": 1029,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          },
+          {
+            "pos": 1029,
+            "end_log_pos": 1076,
+            "event_type_code": 4,
+            "event_type": "Rotate",
+            "server_id": 1,
+            "flags": 0,
+            "size": 47
+          }
+        ]
+      }
+    },
+    "04d_wide_100cols": {
+      "sql_file": "sql/04d_wide_100cols.sql",
+      "binlog_files": [
+        "mysql-bin.000009"
+      ],
+      "start_position": {
+        "filename": "mysql-bin.000009",
+        "position": 4
+      },
+      "end_position": {
+        "filename": "mysql-bin.000009",
+        "position": 4336
+      },
+      "gtid_executed_before": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-30",
+      "gtid_executed_after": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-31",
+      "show_binlog_events": [
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 4,
+          "event_type": "Format_desc",
+          "server_id": 1,
+          "end_log_pos": 126,
+          "info": "Server ver: 8.0.46, Binlog ver: 4"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 126,
+          "event_type": "Previous_gtids",
+          "server_id": 1,
+          "end_log_pos": 197,
+          "info": "5ea1f352-f78c-11f1-9303-d26318ae1bcb:1-30"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 197,
+          "event_type": "Gtid",
+          "server_id": 1,
+          "end_log_pos": 276,
+          "info": "SET @@SESSION.GTID_NEXT= '5ea1f352-f78c-11f1-9303-d26318ae1bcb:31'"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 276,
+          "event_type": "Query",
+          "server_id": 1,
+          "end_log_pos": 351,
+          "info": "BEGIN"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 351,
+          "event_type": "Table_map",
+          "server_id": 1,
+          "end_log_pos": 954,
+          "info": "table_id: 113 (shop.wide_100cols)"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 954,
+          "event_type": "Write_rows",
+          "server_id": 1,
+          "end_log_pos": 4305,
+          "info": "table_id: 113 flags: STMT_END_F"
+        },
+        {
+          "log_name": "mysql-bin.000009",
+          "pos": 4305,
+          "event_type": "Xid",
+          "server_id": 1,
+          "end_log_pos": 4336,
+          "info": "COMMIT /* xid=257 */"
+        }
+      ],
+      "raw_events": {
+        "mysql-bin.000009": [
+          {
+            "pos": 4,
+            "end_log_pos": 126,
+            "event_type_code": 15,
+            "event_type": "Format_desc",
+            "server_id": 1,
+            "flags": 1,
+            "size": 122
+          },
+          {
+            "pos": 126,
+            "end_log_pos": 197,
+            "event_type_code": 35,
+            "event_type": "Previous_gtids",
+            "server_id": 1,
+            "flags": 128,
+            "size": 71
+          },
+          {
+            "pos": 197,
+            "end_log_pos": 276,
+            "event_type_code": 33,
+            "event_type": "Gtid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 79
+          },
+          {
+            "pos": 276,
+            "end_log_pos": 351,
+            "event_type_code": 2,
+            "event_type": "Query",
+            "server_id": 1,
+            "flags": 8,
+            "size": 75,
+            "database": "shop",
+            "sql": "BEGIN",
+            "charset_id": 255
+          },
+          {
+            "pos": 351,
+            "end_log_pos": 954,
+            "event_type_code": 19,
+            "event_type": "Table_map",
+            "server_id": 1,
+            "flags": 0,
+            "size": 603
+          },
+          {
+            "pos": 954,
+            "end_log_pos": 4305,
+            "event_type_code": 30,
+            "event_type": "Write_rows",
+            "server_id": 1,
+            "flags": 0,
+            "size": 3351,
+            "rows_bitmap": {
+              "col_count": 100,
+              "bitmap_a_hex": "ffffffffffffffffffffffffff"
+            }
+          },
+          {
+            "pos": 4305,
+            "end_log_pos": 4336,
+            "event_type_code": 16,
+            "event_type": "Xid",
+            "server_id": 1,
+            "flags": 0,
+            "size": 31
+          }
+        ]
+      }
+    }
+  }
+}
