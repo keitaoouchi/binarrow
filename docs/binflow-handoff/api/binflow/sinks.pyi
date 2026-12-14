@@ -1,0 +1,6 @@
+from os import PathLike
+from . import ChangeSet
+
+class ParquetSink:
+    def __init__(self, directory: str | PathLike[str]) -> None: ...
+    def write(self, changes: ChangeSet, /) -> None: ...

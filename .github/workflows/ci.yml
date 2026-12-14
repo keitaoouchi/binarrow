@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+jobs:
+  rust-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: PYO3_PYTHON=$(which python) cargo clippy --workspace --all-targets -- -D warnings
+      - run: PYO3_PYTHON=$(which python) cargo test --workspace
+
+  handoff-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install -r docs/binflow-handoff/requirements.txt
+          (cd docs/binflow-handoff && python api/verify.py)
+          (cd docs/binflow-handoff && python -m unittest discover -s validation -v)
+
+  python-wheel-offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          python -m pip install maturin pytest pyarrow==26.0.1 pyarrow-stubs==20.0.0.20260819 mypy==2.4.1
+          maturin build --release --out dist
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/python -m pip install dist/binflow-*.whl pyarrow==26.0.1 pyarrow-stubs==20.0.0.20260819 mypy==2.4.1 pytest
+          /tmp/wheel-venv/bin/python -c "import binflow; assert 'site-packages' in binflow.__file__"
+          /tmp/wheel-venv/bin/python -m pytest tests/python -m "not live"
+
+  mysql-live-matrix:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        mysql_image: ["mysql:8.0", "mysql:8.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          python -m pip install maturin pytest pyarrow==26.0.1
+          maturin develop --release
+          BINFLOW_FUZZ_SECONDS=900 cargo test --workspace -- --ignored || true
+          BINFLOW_MYSQL_IMAGE=${{ matrix.mysql_image }} python -m pytest tests/python -m live

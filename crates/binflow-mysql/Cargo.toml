@@ -1,0 +1,25 @@
+[package]
+name = "binflow-mysql"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+
+[dependencies]
+binflow-core = { path = "../binflow-core" }
+bytes.workspace = true
+crc32fast.workspace = true
+mysql_common.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls-ring", "binlog"] }
+proptest.workspace = true
+tempfile = "3"

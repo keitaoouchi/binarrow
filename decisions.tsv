@@ -1,0 +1,2 @@
+ts	phase	decision	why	evidence	result
+2026-12-14T06:53:37Z	B00	Scaffolded 3-crate Cargo workspace, maturin package, exact pyi stubs, CI, and re-verified handoff kit	Establish isolated build/test baseline with single pyo3 0.29 and mysql_common 0.37.3 plus flate2 rust_backend before protocol work	Cargo.toml, pyproject.toml, test_b00_smoke.py, docs/binflow-handoff/api/verify.py	cargo test/clippy/fmt green; mypy strict green; handoff 11+8 checks green

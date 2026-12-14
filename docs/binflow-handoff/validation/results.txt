@@ -1,0 +1,16 @@
+test_conflicting_duplicate (test_contract.Contract.test_conflicting_duplicate) ... ok
+test_ddl (test_contract.Contract.test_ddl) ... ok
+test_early_save_loses_rows (test_contract.Contract.test_early_save_loses_rows) ... ok
+test_multispan (test_contract.Contract.test_multispan) ... ok
+test_mutations (test_contract.Contract.test_mutations) ... ok
+test_random (test_contract.Contract.test_random) ... ok
+test_bad_data (test_perf.Perf.test_bad_data) ... ok
+test_noise (test_perf.Perf.test_noise) ... ok
+test_regression (test_perf.Perf.test_regression) ... ok
+test_stable (test_perf.Perf.test_stable) ... ok
+test_boundaries (test_restart.Restart.test_boundaries) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 2.617s
+
+OK

@@ -1,0 +1,15 @@
+/binflow-handoff/
+/.audit/
+/.venv/
+/target/
+/dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+*.so
+*.pyd
+*.dylib
+.DS_Store
+benchmarks/results/*.tmp

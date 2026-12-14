@@ -1,0 +1,24 @@
+[package]
+name = "binflow-python"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+arrow-array.workspace = true
+arrow-pyarrow.workspace = true
+arrow-schema.workspace = true
+binflow-core = { path = "../binflow-core" }
+binflow-mysql = { path = "../binflow-mysql" }
+pyo3.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
