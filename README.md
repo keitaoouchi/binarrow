@@ -113,3 +113,12 @@ with src.open(sub, start=start, policy=bf.BatchPolicy(linger_ms=50)) as stream:
   - Schema/position/budget violations raise `SchemaMismatch`, `CheckpointError`, `InvalidEvent`, `TransactionTooLarge`, `BatchBudgetExceeded`, or `SourceError`
   - `GTID`-set failover resume (reading from a GTID-enabled MySQL server by `(file, position)` works; multi-host GTID-set resume is post-v0.1)
   - `asyncio` API, cloud object-store sinks, initial table snapshot, and automatic checkpoint migration across schema changes
+
+## License
+
+Dual-licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
