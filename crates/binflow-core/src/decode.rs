@@ -623,6 +623,28 @@ fn resolve_skip_wire_layout(
                 col.meta[0]
             },
         }),
+        MYSQL_TYPE_TINY_BLOB | MYSQL_TYPE_MEDIUM_BLOB | MYSQL_TYPE_LONG_BLOB | MYSQL_TYPE_BLOB => {
+            let len_bytes = col.meta[0];
+            if !(1..=4).contains(&len_bytes) {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "invalid BLOB length metadata {} on {}.{}",
+                    len_bytes, schema.database, schema.table
+                )));
+            }
+            Ok(WireLayout::Blob { len_bytes })
+        }
+        MYSQL_TYPE_VARCHAR | MYSQL_TYPE_VAR_STRING => {
+            let max_len = u16::from_le_bytes(col.meta) as usize;
+            Ok(WireLayout::VarBytes {
+                len_is_two_bytes: max_len >= 256,
+            })
+        }
+        MYSQL_TYPE_STRING => {
+            let max_len = string_max_byte_len(col.meta, col.meta_len);
+            Ok(WireLayout::VarBytes {
+                len_is_two_bytes: max_len >= 256,
+            })
+        }
         other => Err(BinflowError::UnsupportedEvent(format!(
             "cannot safely skip unprojected column {}.{}.{} of type {other:?}",
             schema.database, schema.table, col.name
