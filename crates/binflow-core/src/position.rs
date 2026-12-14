@@ -402,7 +402,7 @@ impl<'a> ByteCursor<'a> {
     }
 }
 
-fn validate_binlog_filename(filename: &str) -> Result<(), BinflowError> {
+pub(crate) fn validate_binlog_filename(filename: &str) -> Result<(), BinflowError> {
     if filename.is_empty()
         || filename == "."
         || filename == ".."
@@ -424,7 +424,7 @@ fn validate_binlog_filename(filename: &str) -> Result<(), BinflowError> {
     Ok(())
 }
 
-fn validate_non_empty_epoch(log_epoch: &str) -> Result<(), BinflowError> {
+pub(crate) fn validate_non_empty_epoch(log_epoch: &str) -> Result<(), BinflowError> {
     if log_epoch.is_empty() {
         return Err(BinflowError::CheckpointError(
             "log_epoch must not be empty".to_string(),

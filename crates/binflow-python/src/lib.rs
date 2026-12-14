@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use arrow_array::{Array, RecordBatch};
 use arrow_pyarrow::ToPyArrow;
 use binflow_core::{
-    BatchPolicy, BinflowError, ChangeSetAssembler, ColumnSelection, CoreChangeSet, CoreDdl,
-    CoreTableBatch, Subscription, TransactionTracker, BINLOG_START_POSITION,
+    BatchPolicy, BinflowError, ColumnSelection, CoreChangeSet, CoreDdl, CoreTableBatch,
+    Subscription, TransactionTracker, BINLOG_START_POSITION,
 };
 use binflow_mysql::BinlogFileReader;
 use pyo3::{
@@ -145,18 +145,27 @@ fn read_file_to_changeset(
     subscription: Subscription,
     max_event_bytes: usize,
 ) -> Result<Option<CoreChangeSet>, BinflowError> {
+    let policy = BatchPolicy {
+        target_rows: usize::MAX,
+        target_bytes: usize::MAX,
+        target_transactions: usize::MAX,
+        linger_ms: 0,
+        max_event_bytes,
+        max_builder_bytes: usize::MAX,
+    };
     let mut reader = BinlogFileReader::open(path, start_position, max_event_bytes)?;
-    let mut assembler = ChangeSetAssembler::new(
+    let mut tracker = TransactionTracker::new(
         source_uuid.to_vec(),
         log_epoch.to_owned(),
         subscription,
+        policy,
         filename.to_owned(),
-    );
+    )?;
     while let Some(ev) = reader.next_event()? {
-        assembler.push_event(ev)?;
+        tracker.push_event(ev)?;
     }
-    assembler.finish_eof()?;
-    assembler.seal()
+    tracker.finish_eof()?;
+    Ok(tracker.pop_ready())
 }
 
 struct FileReadParams<'py> {
@@ -274,6 +283,25 @@ fn _test_read_file_with_addrs<'py>(
     Ok(PyTuple::new(py, [py_cs, py_addrs.into_any()])?.into_any())
 }
 
+pub(crate) fn parse_batch_policy(
+    py: Python<'_>,
+    policy: Option<&Bound<'_, PyAny>>,
+) -> PyResult<BatchPolicy> {
+    let Some(obj) = policy else {
+        return Ok(BatchPolicy::default());
+    };
+    let parsed = BatchPolicy {
+        target_rows: obj.getattr("target_rows")?.extract()?,
+        target_bytes: obj.getattr("target_bytes")?.extract()?,
+        target_transactions: obj.getattr("target_transactions")?.extract()?,
+        linger_ms: obj.getattr("linger_ms")?.extract()?,
+        max_event_bytes: obj.getattr("max_event_bytes")?.extract()?,
+        max_builder_bytes: obj.getattr("max_builder_bytes")?.extract()?,
+    };
+    parsed.validate().map_err(|e| map_binflow_err(py, e))?;
+    Ok(parsed)
+}
+
 #[allow(clippy::too_many_arguments)]
 #[pyfunction]
 #[pyo3(signature = (
@@ -283,12 +311,7 @@ fn _test_read_file_with_addrs<'py>(
     source_uuid,
     log_epoch,
     tables,
-    target_rows=8192,
-    target_bytes=8_388_608,
-    target_transactions=1024,
-    linger_ms=100,
-    max_event_bytes=67_108_864,
-    max_builder_bytes=268_435_456
+    policy=None
 ))]
 fn _test_read_files_tracker<'py>(
     py: Python<'py>,
@@ -298,23 +321,11 @@ fn _test_read_files_tracker<'py>(
     source_uuid: &[u8],
     log_epoch: String,
     tables: &Bound<'py, PyDict>,
-    target_rows: usize,
-    target_bytes: usize,
-    target_transactions: usize,
-    linger_ms: u64,
-    max_event_bytes: usize,
-    max_builder_bytes: usize,
+    policy: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let subscription = parse_subscription_dict(tables)?;
     let source_uuid = source_uuid.to_vec();
-    let policy = BatchPolicy {
-        target_rows,
-        target_bytes,
-        target_transactions,
-        linger_ms,
-        max_event_bytes,
-        max_builder_bytes,
-    };
+    let policy = parse_batch_policy(py, policy)?;
 
     let css = py
         .detach(move || -> Result<Vec<CoreChangeSet>, BinflowError> {
@@ -334,7 +345,13 @@ fn _test_read_files_tracker<'py>(
                 start_filename,
             )?;
             let mut out = Vec::new();
-            for (idx, (_name, path)) in files.iter().enumerate().skip(start_idx) {
+            for (idx, (name, path)) in files.iter().enumerate().skip(start_idx) {
+                if tracker.current_filename() != name {
+                    return Err(BinflowError::CheckpointError(format!(
+                        "binlog sequence mismatch: tracker at {:?}, next file is {name:?}",
+                        tracker.current_filename()
+                    )));
+                }
                 let pos = if idx == start_idx {
                     start_position
                 } else {

@@ -506,4 +506,36 @@ fn t04_rejects_unsupported_types_partial_json_and_non_utf8mb4_explicitly() {
         compile_table_action(&schema_latin1, &sub_all),
         Err(BinflowError::UnsupportedEvent(_))
     ));
+
+    // Also verify PARTIAL_UPDATE_ROWS_EVENT (type 39) in mysql-bin.000008 is explicitly rejected even
+    // when shop.extra_types is NOT subscribed, and decoding a row skipping a latin1 column succeeds.
+    let sub_unrelated = Subscription::new([("shop.orders", ColumnSelection::All)]).unwrap();
+    for series in ["mysql80", "mysql84"] {
+        let path = fixture_binlog(series, "mysql-bin.000008");
+        let err = decode_binlog_file_with_plans(&path, &sub_unrelated).unwrap_err();
+        assert!(
+            matches!(err, BinflowError::UnsupportedEvent(ref m) if m.contains("PARTIAL_UPDATE")),
+            "{series}: expected PARTIAL_UPDATE_ROWS_EVENT rejection, got {err:?}"
+        );
+    }
+
+    let mut row_bytes = vec![
+        1, 0, 0, 0, 0, 0, // table_id = 1
+        1, 0, // flags
+        2, 0,    // extra_data_len
+        2,    // col_count = 2
+        0x03, // cols_present
+        0x00, // null_bitmap (none null)
+        7u8,  // id = 7 (i8)
+        5u8, b'h', b'e', b'l', b'l', b'o', // s = "hello" (latin1 skipped!)
+    ];
+    let parsed_re = parse_rows_event(event_type::WRITE_ROWS_EVENT_V2, &row_bytes).unwrap();
+    let mut b = TableBatchBuilder::new(plan_id.clone(), 4);
+    assert_eq!(
+        decode_rows_into_builder(&parsed_re, &plan_id, &mut b).unwrap(),
+        1
+    );
+    let rb = b.finish().unwrap();
+    assert_eq!(rb.num_rows(), 1);
+    let _ = &mut row_bytes;
 }

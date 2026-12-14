@@ -1,9 +1,6 @@
 //! Transaction-to-ChangeSet aggregation, Arrow index building, and XID boundary sealing.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{
     builder::{BinaryBuilder, UInt32Builder, UInt64Builder},
@@ -12,13 +9,11 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Schema};
 
 use crate::{
-    decode::{
-        compile_table_action, decode_rows_into_builder, parse_rows_event, parse_table_map,
-        DecodePlan, TableAction, TableBatchBuilder,
-    },
+    decode::{decode_rows_into_builder, DecodePlan, ParsedRowsEvent, TableBatchBuilder},
     error::BinflowError,
-    event::{event_type, VerifiedEvent},
-    position::{BoundaryKind, PhysicalPosition, Subscription, TokenV1},
+    event::VerifiedEvent,
+    position::{BoundaryKind, Subscription, TokenV1},
+    tracker::TransactionTracker,
 };
 
 /// Single table/schema Arrow batch inside a `CoreChangeSet`.
@@ -106,16 +101,14 @@ fn extract_query_charset_id(status_vars: &[u8]) -> Option<u16> {
         let code = status_vars[i];
         i += 1;
         match code {
-            0 => i += 4, // Q_FLAGS2_CODE
-            1 => i += 8, // Q_SQL_MODE_CODE
+            0 => i += 4,
+            1 => i += 8,
             2 => {
-                // Q_CATALOG_CODE
                 let n = usize::from(*status_vars.get(i)?);
                 i += 1 + n + 1;
             }
-            3 => i += 4, // Q_AUTO_INCREMENT
+            3 => i += 4,
             4 => {
-                // Q_CHARSET_CODE: client_cs, conn_cs, srv_cs
                 let lo = *status_vars.get(i)?;
                 let hi = *status_vars.get(i + 1)?;
                 return Some(u16::from_le_bytes([lo, hi]));
@@ -159,7 +152,7 @@ fn extract_query_charset_id(status_vars: &[u8]) -> Option<u16> {
     None
 }
 
-/// Parses a non-fake `ROTATE_EVENT` payload (header and CRC32 stripped) into `(next_pos, next_filename)`.
+/// Parses a `ROTATE_EVENT` payload (header and CRC32 stripped) into `(next_pos, next_filename)`.
 pub fn parse_rotate_event(payload: &[u8]) -> Result<(u64, String), BinflowError> {
     if payload.len() < 8 {
         return Err(BinflowError::InvalidEvent(format!(
@@ -263,7 +256,7 @@ fn build_spans_batch(entries: &[SpanEntry]) -> Result<RecordBatch, BinflowError>
 }
 
 /// Builds a standalone DDL `CoreChangeSet` (empty `batches`, 0-row `transactions` and `spans`).
-pub fn build_ddl_changeset(
+pub(crate) fn build_ddl_changeset(
     ddl: CoreDdl,
     source_uuid: &[u8],
     log_epoch: &str,
@@ -288,247 +281,152 @@ pub fn build_ddl_changeset(
     })
 }
 
-/// Accumulates committed transactions into Arrow builders and seals `CoreChangeSet`s on demand.
-///
-/// Uncommitted transactions are buffered separately and only decoded into the Arrow builders when
-/// `XID_EVENT` arrives, ensuring XID-less or truncated transactions never leak into committed state.
-pub struct ChangeSetAssembler {
-    source_uuid: Vec<u8>,
-    log_epoch: String,
-    subscription: Subscription,
-    subscription_hash: [u8; 32],
-    current_filename: String,
-    table_actions: BTreeMap<u64, TableAction>,
-    active_tx: Option<Vec<VerifiedEvent>>,
+/// Cohesive buffer of committed transactions and Arrow builders sealed together into a `CoreChangeSet`.
+pub(crate) struct BatchAccumulator {
     batch_builders: Vec<TableBatchBuilder>,
     batch_index: HashMap<BatchKey, u32>,
     tx_entries: Vec<TxEntry>,
     span_entries: Vec<SpanEntry>,
     total_rows: usize,
+    tracked_bytes: usize,
     last_committed: Option<(String, u64)>,
 }
 
-impl ChangeSetAssembler {
-    pub fn new(
-        source_uuid: Vec<u8>,
-        log_epoch: String,
-        subscription: Subscription,
-        initial_filename: String,
-    ) -> Self {
-        let subscription_hash = subscription.hash_v1();
+impl BatchAccumulator {
+    pub fn new() -> Self {
         Self {
-            source_uuid,
-            log_epoch,
-            subscription,
-            subscription_hash,
-            current_filename: initial_filename,
-            table_actions: BTreeMap::new(),
-            active_tx: None,
             batch_builders: Vec::new(),
             batch_index: HashMap::new(),
             tx_entries: Vec::new(),
             span_entries: Vec::new(),
             total_rows: 0,
+            tracked_bytes: 0,
             last_committed: None,
         }
     }
 
-    /// Returns whether an uncommitted transaction is currently open (`BEGIN` seen without `XID`).
-    pub fn in_transaction(&self) -> bool {
-        self.active_tx.is_some()
+    pub fn clear(&mut self) {
+        self.batch_builders.clear();
+        self.batch_index.clear();
+        self.tx_entries.clear();
+        self.span_entries.clear();
+        self.total_rows = 0;
+        self.tracked_bytes = 0;
+        self.last_committed = None;
     }
 
-    /// Returns the number of committed transactions currently buffered in this assembler.
     pub fn committed_tx_count(&self) -> usize {
         self.tx_entries.len()
     }
 
-    /// Returns total rows currently buffered across all committed `TableBatchBuilder`s.
     pub fn total_rows(&self) -> usize {
         self.total_rows
     }
 
-    /// Discards any uncommitted transaction events (e.g. on EOF/disconnect before XID).
-    pub fn discard_uncommitted(&mut self) {
-        self.active_tx = None;
+    pub fn tracked_bytes(&self) -> usize {
+        self.tracked_bytes
     }
 
-    /// Feeds one verified binlog event into the assembler.
-    ///
-    /// For `B06` scope, handles `FORMAT_DESCRIPTION_EVENT`, `PREVIOUS_GTIDS`, `GTID`, `ROTATE`,
-    /// `QUERY("BEGIN" | "ROLLBACK")`, `TABLE_MAP`, `WRITE_ROWS_EVENT_V2`, and `XID_EVENT`.
-    pub fn push_event(&mut self, ev: VerifiedEvent) -> Result<(), BinflowError> {
-        match ev.header.event_type {
-            event_type::FORMAT_DESCRIPTION_EVENT
-            | event_type::PREVIOUS_GTIDS_LOG_EVENT
-            | event_type::GTID_LOG_EVENT
-            | event_type::ANONYMOUS_GTID_LOG_EVENT
-            | event_type::HEARTBEAT_LOG_EVENT
-            | event_type::HEARTBEAT_LOG_EVENT_V2 => Ok(()),
-            event_type::ROTATE_EVENT => {
-                if ev.header.timestamp != 0 && ev.header.log_pos != 0 {
-                    let (_pos, next_file) = parse_rotate_event(&ev.payload)?;
-                    self.current_filename = next_file;
-                    self.table_actions.clear();
-                }
-                Ok(())
-            }
-            event_type::QUERY_EVENT => {
-                let q = parse_query_event(&ev.payload)?;
-                let sql_trimmed = std::str::from_utf8(&q.sql)
-                    .map_err(|err| {
-                        BinflowError::InvalidEvent(format!("invalid UTF-8 in QUERY SQL: {err}"))
-                    })?
-                    .trim();
-                if sql_trimmed.eq_ignore_ascii_case("BEGIN") {
-                    if self.active_tx.is_some() {
-                        return Err(BinflowError::InvalidEvent(
-                            "nested BEGIN encountered without XID".into(),
-                        ));
-                    }
-                    self.active_tx = Some(Vec::new());
-                    Ok(())
-                } else if sql_trimmed.eq_ignore_ascii_case("ROLLBACK") {
-                    self.active_tx = None;
-                    Ok(())
-                } else {
-                    Err(BinflowError::UnsupportedEvent(format!(
-                        "QUERY_EVENT outside BEGIN/ROLLBACK requires B09 tracker (got {sql_trimmed:?})"
-                    )))
-                }
-            }
-            event_type::TABLE_MAP_EVENT => {
-                let buf = self.active_tx.as_mut().ok_or_else(|| {
-                    BinflowError::InvalidEvent(
-                        "TABLE_MAP_EVENT encountered outside active BEGIN..XID transaction".into(),
-                    )
-                })?;
-                buf.push(ev);
-                Ok(())
-            }
-            event_type::WRITE_ROWS_EVENT_V2
-            | event_type::UPDATE_ROWS_EVENT_V2
-            | event_type::DELETE_ROWS_EVENT_V2 => {
-                let buf = self.active_tx.as_mut().ok_or_else(|| {
-                    BinflowError::InvalidEvent(
-                        "RowsEvent encountered outside active BEGIN..XID transaction".into(),
-                    )
-                })?;
-                buf.push(ev);
-                Ok(())
-            }
-            event_type::PARTIAL_UPDATE_ROWS_EVENT => Err(BinflowError::UnsupportedEvent(
-                "PARTIAL_UPDATE_ROWS_EVENT (type 39) is unsupported in v0.1".into(),
-            )),
-            event_type::XID_EVENT => {
-                let end_pos = ev.end_position();
-                let staged = self.active_tx.take().ok_or_else(|| {
-                    BinflowError::InvalidEvent(
-                        "XID_EVENT encountered without preceding BEGIN".into(),
-                    )
-                })?;
-                self.commit_staged_tx(staged, end_pos)
-            }
-            other => Err(BinflowError::UnsupportedEvent(format!(
-                "unsupported binlog event type {other}"
-            ))),
-        }
+    pub fn next_tx_coords(&self) -> Result<(u64, u64), BinflowError> {
+        let tx_index = u64::try_from(self.tx_entries.len())
+            .map_err(|_| BinflowError::BatchBudgetExceeded("tx_index overflow".into()))?;
+        let first_span = u64::try_from(self.span_entries.len())
+            .map_err(|_| BinflowError::BatchBudgetExceeded("span_index overflow".into()))?;
+        Ok((tx_index, first_span))
     }
 
-    /// Verifies that no uncommitted transaction remains at clean end-of-stream.
-    pub fn finish_eof(&mut self) -> Result<(), BinflowError> {
-        if self.active_tx.is_some() {
-            self.active_tx = None;
-            return Err(BinflowError::InvalidEvent(
-                "binlog stream ended inside uncommitted transaction (missing XID)".into(),
-            ));
-        }
-        Ok(())
+    pub fn contains_batch(&self, database: &str, table: &str, schema_id: &[u8]) -> bool {
+        let key = BatchKey {
+            database: database.to_owned(),
+            table: table.to_owned(),
+            schema_id: schema_id.to_vec(),
+        };
+        self.batch_index.contains_key(&key)
     }
 
-    fn commit_staged_tx(
+    pub fn append_decoded_rows(
         &mut self,
-        staged: Vec<VerifiedEvent>,
-        xid_end_pos: u64,
-    ) -> Result<(), BinflowError> {
-        let tx_index = self.tx_entries.len() as u64;
-        let first_span = self.span_entries.len() as u64;
-        let tx_key = PhysicalPosition::new(
-            self.source_uuid.clone(),
-            self.log_epoch.clone(),
-            self.current_filename.clone(),
-            xid_end_pos,
-        )?
-        .tx_key();
+        rows_ev: &ParsedRowsEvent<'_>,
+        plan: &Arc<DecodePlan>,
+        first_span: u64,
+        tx_index: u64,
+    ) -> Result<(usize, usize), BinflowError> {
+        // Avoid allocating 0-row builders so batch_ids remain 1:1 with emitted CoreTableBatches.
+        if rows_ev.rows_data.is_empty() {
+            return Ok((0, 0));
+        }
+        let (batch_id, is_new) = self.get_or_insert_batch(plan)?;
+        let builder = &mut self.batch_builders[batch_id as usize];
+        let before_bytes = if is_new { 0 } else { builder.approx_bytes() };
+        let offset = u64::try_from(builder.num_rows())
+            .map_err(|_| BinflowError::BatchBudgetExceeded("batch row offset overflow".into()))?;
 
-        for ev in staged {
-            match ev.header.event_type {
-                event_type::TABLE_MAP_EVENT => {
-                    let schema = parse_table_map(&ev.payload)?;
-                    let action = compile_table_action(&schema, &self.subscription)?;
-                    self.table_actions.insert(schema.table_id, action);
-                }
-                event_type::WRITE_ROWS_EVENT_V2
-                | event_type::UPDATE_ROWS_EVENT_V2
-                | event_type::DELETE_ROWS_EVENT_V2 => {
-                    let rows_ev = parse_rows_event(ev.header.event_type, &ev.payload)?;
-                    let action = self.table_actions.get(&rows_ev.table_id).ok_or_else(|| {
-                        BinflowError::InvalidEvent(format!(
-                            "RowsEvent references unknown table_id {}",
-                            rows_ev.table_id
-                        ))
-                    })?;
-                    let TableAction::Decode(plan) = action.clone() else {
-                        continue;
-                    };
-                    let batch_id = self.get_or_insert_batch(&plan);
-                    let builder = &mut self.batch_builders[batch_id as usize];
-                    let offset = builder.num_rows() as u64;
-                    let appended = decode_rows_into_builder(&rows_ev, &plan, builder)?;
-                    if appended > 0 {
-                        self.total_rows += appended;
-                        append_coalesced_span(
-                            &mut self.span_entries,
-                            first_span as usize,
-                            tx_index,
-                            batch_id,
-                            offset,
-                            appended as u64,
-                        );
-                    }
-                }
-                _ => {}
+        let appended = decode_rows_into_builder(rows_ev, plan, builder)?;
+        let after_bytes = builder.approx_bytes();
+        let builder_delta = if is_new {
+            after_bytes.max(crate::budget::new_builder_init_bytes(plan))
+        } else {
+            after_bytes.saturating_sub(before_bytes)
+        };
+        let mut added_bytes = builder_delta.max(rows_ev.rows_data.len());
+
+        if appended > 0 {
+            self.total_rows = self.total_rows.saturating_add(appended);
+            if append_coalesced_span(
+                &mut self.span_entries,
+                first_span as usize,
+                tx_index,
+                batch_id,
+                offset,
+                appended as u64,
+            )? {
+                added_bytes = added_bytes.saturating_add(28);
             }
         }
+        Ok((appended, added_bytes))
+    }
 
+    pub fn record_committed_tx(
+        &mut self,
+        tx_key: Vec<u8>,
+        first_span: u64,
+        filename: String,
+        end_pos: u64,
+        added_bytes: usize,
+    ) {
         let span_count = (self.span_entries.len() as u64) - first_span;
         self.tx_entries.push(TxEntry {
             tx_key,
             first_span,
             span_count,
         });
-        self.last_committed = Some((self.current_filename.clone(), xid_end_pos));
-        Ok(())
+        self.tracked_bytes = self.tracked_bytes.saturating_add(added_bytes);
+        self.last_committed = Some((filename, end_pos));
     }
 
-    fn get_or_insert_batch(&mut self, plan: &Arc<DecodePlan>) -> u32 {
+    fn get_or_insert_batch(&mut self, plan: &Arc<DecodePlan>) -> Result<(u32, bool), BinflowError> {
         let key = BatchKey {
             database: plan.database.clone(),
             table: plan.table.clone(),
             schema_id: plan.schema_id.clone(),
         };
         if let Some(&id) = self.batch_index.get(&key) {
-            return id;
+            return Ok((id, false));
         }
-        let id = u32::try_from(self.batch_builders.len()).expect("batch_id overflow");
+        let id = u32::try_from(self.batch_builders.len())
+            .map_err(|_| BinflowError::BatchBudgetExceeded("batch_id u32 overflow".into()))?;
         self.batch_builders
             .push(TableBatchBuilder::new(plan.clone(), 16));
         self.batch_index.insert(key, id);
-        id
+        Ok((id, true))
     }
 
-    /// Seals all buffered committed transactions into a `CoreChangeSet` and resets buffers.
-    pub fn seal(&mut self) -> Result<Option<CoreChangeSet>, BinflowError> {
+    pub fn seal(
+        &mut self,
+        source_uuid: &[u8],
+        log_epoch: &str,
+        subscription_hash: &[u8; 32],
+    ) -> Result<Option<CoreChangeSet>, BinflowError> {
         let Some((filename, end_pos)) = self.last_committed.take() else {
             return Ok(None);
         };
@@ -538,11 +436,14 @@ impl ChangeSetAssembler {
         let builders = std::mem::take(&mut self.batch_builders);
         self.batch_index.clear();
         self.total_rows = 0;
+        self.tracked_bytes = 0;
 
         let mut batches = Vec::with_capacity(builders.len());
         for b in builders {
             if b.num_rows() == 0 {
-                continue;
+                return Err(BinflowError::InvalidEvent(
+                    "internal invariant violated: zero-row batch builder present at seal".into(),
+                ));
             }
             let plan = b.plan.clone();
             let data = b.finish()?;
@@ -559,9 +460,9 @@ impl ChangeSetAssembler {
         let spans = build_spans_batch(&span_entries)?;
         let next_checkpoint = TokenV1 {
             boundary_kind: BoundaryKind::Transaction,
-            source_uuid: self.source_uuid.clone(),
-            log_epoch: self.log_epoch.clone(),
-            subscription_hash: self.subscription_hash,
+            source_uuid: source_uuid.to_vec(),
+            log_epoch: log_epoch.to_owned(),
+            subscription_hash: *subscription_hash,
             filename,
             next_position: end_pos,
         }
@@ -584,15 +485,17 @@ fn append_coalesced_span(
     batch_id: u32,
     offset: u64,
     length: u64,
-) {
+) -> Result<bool, BinflowError> {
     if spans.len() > tx_first_span {
         if let Some(last) = spans.last_mut() {
             if last.tx_index == tx_index
                 && last.batch_id == batch_id
-                && last.offset + last.length == offset
+                && last.offset.checked_add(last.length) == Some(offset)
             {
-                last.length += length;
-                return;
+                last.length = last.length.checked_add(length).ok_or_else(|| {
+                    BinflowError::BatchBudgetExceeded("span length overflow".into())
+                })?;
+                return Ok(false);
             }
         }
     }
@@ -602,4 +505,63 @@ fn append_coalesced_span(
         offset,
         length,
     });
+    Ok(true)
+}
+
+/// Offline / single-batch `ChangeSet` assembler delegating to the canonical `TransactionTracker`.
+pub struct ChangeSetAssembler {
+    tracker: TransactionTracker,
+}
+
+impl ChangeSetAssembler {
+    pub fn new(
+        source_uuid: Vec<u8>,
+        log_epoch: String,
+        subscription: Subscription,
+        initial_filename: String,
+    ) -> Self {
+        let mut tracker = TransactionTracker::new(
+            source_uuid,
+            log_epoch,
+            subscription,
+            crate::budget::BatchPolicy::unbounded(),
+            initial_filename,
+        )
+        .expect("ChangeSetAssembler requires valid non-empty epoch, uuid, and filename");
+        tracker.set_allow_ddl(false);
+        Self { tracker }
+    }
+
+    /// Returns whether an uncommitted transaction is currently open (`BEGIN` seen without `XID`).
+    pub fn in_transaction(&self) -> bool {
+        self.tracker.in_transaction()
+    }
+
+    /// Returns the number of committed transactions currently buffered in this assembler.
+    pub fn committed_tx_count(&self) -> usize {
+        self.tracker.committed_tx_count()
+    }
+
+    /// Returns total rows currently buffered across all committed `TableBatchBuilder`s.
+    pub fn total_rows(&self) -> usize {
+        self.tracker.total_rows()
+    }
+
+    /// Feeds one verified binlog event into the assembler.
+    pub fn push_event(&mut self, ev: VerifiedEvent) -> Result<(), BinflowError> {
+        self.tracker.push_event(ev)
+    }
+
+    /// Verifies that no uncommitted transaction remains at clean end-of-stream.
+    pub fn finish_eof(&mut self) -> Result<(), BinflowError> {
+        self.tracker.finish_eof_without_flushing()
+    }
+
+    /// Seals all buffered committed transactions into a `CoreChangeSet` and resets buffers.
+    pub fn seal(&mut self) -> Result<Option<CoreChangeSet>, BinflowError> {
+        if let Some(cs) = self.tracker.pop_ready() {
+            return Ok(Some(cs));
+        }
+        self.tracker.flush()
+    }
 }

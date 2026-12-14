@@ -1,9 +1,13 @@
 //! Batch soft targets and pre-allocation memory budget enforcement.
 
+use std::collections::HashSet;
+
 use crate::{
-    decode::{parse_rows_event, TableAction, WireLayout},
+    decode::{
+        measure_rows_event_prealloc, DecodePlan, ParsedRowsEvent, SupportedColType, TableAction,
+    },
     error::BinflowError,
-    event::{event_type, VerifiedEvent},
+    event::BINLOG_HEADER_LEN,
 };
 
 /// Batch emission targets and hard pre-allocation memory caps.
@@ -36,7 +40,7 @@ impl BatchPolicy {
         if self.target_rows == 0
             || self.target_bytes == 0
             || self.target_transactions == 0
-            || self.max_event_bytes < 19
+            || self.max_event_bytes < BINLOG_HEADER_LEN
             || self.max_builder_bytes == 0
         {
             return Err(BinflowError::InvalidEvent(
@@ -44,6 +48,18 @@ impl BatchPolicy {
             ));
         }
         Ok(())
+    }
+
+    /// Returns an unbounded policy used internally when sealing only at explicit `seal()` calls.
+    pub(crate) fn unbounded() -> Self {
+        Self {
+            target_rows: usize::MAX,
+            target_bytes: usize::MAX,
+            target_transactions: usize::MAX,
+            linger_ms: 0,
+            max_event_bytes: usize::MAX,
+            max_builder_bytes: usize::MAX,
+        }
     }
 
     /// Returns whether buffered committed transactions have reached any soft emission target.
@@ -59,103 +75,93 @@ impl BatchPolicy {
     }
 }
 
-/// Estimates the Arrow builder and metadata bytes required by `staged` BEFORE allocating
-/// into `TableBatchBuilder`s, ignoring unsubscribed tables.
+pub(crate) struct PreparedRowsOp<'a> {
+    pub rows_ev: ParsedRowsEvent<'a>,
+    pub action: TableAction,
+    pub measured: Option<(usize, usize)>,
+}
+
+/// Computes initial Arrow builder pre-allocation capacity bytes for a new `TableBatchBuilder(..., 16)`.
+pub(crate) fn new_builder_init_bytes(plan: &DecodePlan) -> usize {
+    const INIT_CAP: usize = 16;
+    let per_image_init: usize = plan
+        .target_types
+        .iter()
+        .map(|t| match t {
+            SupportedColType::Int8 | SupportedColType::UInt8 => INIT_CAP,
+            SupportedColType::Int16 | SupportedColType::UInt16 => INIT_CAP * 2,
+            SupportedColType::Int32 | SupportedColType::UInt32 => INIT_CAP * 4,
+            SupportedColType::Int64 | SupportedColType::UInt64 => INIT_CAP * 8,
+            SupportedColType::Binary | SupportedColType::Utf8 => INIT_CAP * 32 + (INIT_CAP + 1) * 4,
+        })
+        .sum();
+    INIT_CAP + 2 * per_image_init
+}
+
+fn per_row_fixed_arrow_bytes(plan: &DecodePlan) -> usize {
+    let per_image: usize = plan
+        .target_types
+        .iter()
+        .map(|t| match t {
+            SupportedColType::Int8 | SupportedColType::UInt8 => 2,
+            SupportedColType::Int16 | SupportedColType::UInt16 => 3,
+            SupportedColType::Int32 | SupportedColType::UInt32 => 5,
+            SupportedColType::Int64 | SupportedColType::UInt64 => 9,
+            // 4-byte i32 offset + validity bit per image; variable payload counted once from wire image.
+            SupportedColType::Binary | SupportedColType::Utf8 => 5,
+        })
+        .sum();
+    1 + 2 * per_image
+}
+
+/// Validates and sizes every `RowsEvent` in a pre-parsed transaction BEFORE mutating builders.
 ///
-/// Used to enforce `max_builder_bytes` prior to builder growth and distinguish
-/// `TransactionTooLarge` (`committed_tx_count == 0`) from `BatchBudgetExceeded` (`>= 1`).
-pub fn estimate_staged_tx_arrow_bytes<F>(
-    staged: &[VerifiedEvent],
-    mut lookup_action: F,
+/// Uses O(rows) pointer skipping (`measure_rows_event_prealloc`) to avoid both under-estimating
+/// wide all-NULL tables and over-estimating single large BLOB rows.
+pub(crate) fn estimate_parsed_tx_arrow_bytes<F>(
+    ops: &mut [PreparedRowsOp<'_>],
+    mut has_existing_builder: F,
 ) -> Result<usize, BinflowError>
 where
-    F: FnMut(u64) -> Option<TableAction>,
+    F: FnMut(&str, &str, &[u8]) -> bool,
 {
-    // Account for tx_entries entry (~128 B worst-case tx_key + offsets).
-    let mut needed: usize = 128;
+    let mut needed: usize = 128; // Worst-case tx_key + TxEntry metadata
+    let mut seen_new_batches: HashSet<(String, String, Vec<u8>)> = HashSet::new();
 
-    for ev in staged {
-        match ev.header.event_type {
-            event_type::WRITE_ROWS_EVENT_V2
-            | event_type::UPDATE_ROWS_EVENT_V2
-            | event_type::DELETE_ROWS_EVENT_V2 => {
-                let rows_ev = parse_rows_event(ev.header.event_type, &ev.payload)?;
-                let action = lookup_action(rows_ev.table_id);
-                let raw_data_len = rows_ev.rows_data.len();
-                match action {
-                    Some(TableAction::Ignored) => continue,
-                    Some(TableAction::Decode(plan)) => {
-                        let min_wire_row_bytes: usize = plan
-                            .wire_ops
-                            .iter()
-                            .map(|op| match op {
-                                crate::decode::ColumnOp::Decode { wire, .. }
-                                | crate::decode::ColumnOp::Skip { wire } => min_wire_len(*wire),
-                            })
-                            .sum::<usize>()
-                            + plan.wire_ops.len().div_ceil(8);
-                        let est_rows = if min_wire_row_bytes == 0 {
-                            1
-                        } else {
-                            (raw_data_len / min_wire_row_bytes.max(1)).max(1)
-                        };
-                        let per_row_arrow_bytes: usize = 1 + 2 * plan
-                            .target_types
-                            .iter()
-                            .map(|t| match t {
-                                crate::decode::SupportedColType::Int8
-                                | crate::decode::SupportedColType::UInt8 => 2,
-                                crate::decode::SupportedColType::Int16
-                                | crate::decode::SupportedColType::UInt16 => 3,
-                                crate::decode::SupportedColType::Int32
-                                | crate::decode::SupportedColType::UInt32 => 5,
-                                crate::decode::SupportedColType::Int64
-                                | crate::decode::SupportedColType::UInt64 => 9,
-                                crate::decode::SupportedColType::Binary
-                                | crate::decode::SupportedColType::Utf8 => 8,
-                            })
-                            .sum::<usize>();
-                        // Data payload bytes + fixed scalar widths + span entry (28B).
-                        needed = needed
-                            .saturating_add(raw_data_len)
-                            .saturating_add(est_rows.saturating_mul(per_row_arrow_bytes))
-                            .saturating_add(28);
-                    }
-                    None => {
-                        // Unresolved TableMap fallback: conservative raw_data_len + span overhead.
-                        needed = needed.saturating_add(raw_data_len).saturating_add(64);
-                    }
-                }
-            }
-            _ => {}
+    for op in ops.iter_mut() {
+        let TableAction::Decode(plan) = &op.action else {
+            continue;
+        };
+        let (row_count, var_payload_bytes) = measure_rows_event_prealloc(&op.rows_ev, plan)?;
+        op.measured = Some((row_count, var_payload_bytes));
+        if row_count == 0 {
+            continue;
         }
+
+        if !has_existing_builder(&plan.database, &plan.table, &plan.schema_id) {
+            let key = (
+                plan.database.clone(),
+                plan.table.clone(),
+                plan.schema_id.clone(),
+            );
+            if seen_new_batches.insert(key) {
+                needed = needed.saturating_add(new_builder_init_bytes(plan));
+            }
+        }
+
+        let per_row = per_row_fixed_arrow_bytes(plan);
+        needed = needed
+            .saturating_add(row_count.saturating_mul(per_row))
+            .saturating_add(var_payload_bytes)
+            .saturating_add(28); // SpanEntry overhead
     }
 
     Ok(needed)
 }
 
-fn min_wire_len(wire: WireLayout) -> usize {
-    match wire {
-        WireLayout::I8 | WireLayout::U8 => 1,
-        WireLayout::I16 | WireLayout::U16 => 2,
-        WireLayout::I24 | WireLayout::U24 => 3,
-        WireLayout::I32 | WireLayout::U32 => 4,
-        WireLayout::I64 | WireLayout::U64 => 8,
-        WireLayout::Blob { len_bytes } => usize::from(len_bytes),
-        WireLayout::VarBytes { len_is_two_bytes } => {
-            if len_is_two_bytes {
-                2
-            } else {
-                1
-            }
-        }
-        WireLayout::FixedBytes { len } | WireLayout::FixedLen(len) => len,
-    }
-}
-
 /// Checks pre-allocation `max_builder_bytes` budget and distinguishes `TransactionTooLarge`
 /// from `BatchBudgetExceeded`.
-pub fn check_builder_budget(
+pub(crate) fn check_builder_budget(
     policy: &BatchPolicy,
     committed_tx_count: usize,
     current_buffered_bytes: usize,

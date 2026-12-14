@@ -176,6 +176,11 @@ pub fn parse_table_map(payload: &[u8]) -> Result<TableSchema, BinflowError> {
     let col_count = usize::try_from(tme.columns_count()).map_err(|_| {
         BinflowError::InvalidEvent("TABLE_MAP_EVENT column count exceeds usize".into())
     })?;
+    if col_count == 0 {
+        return Err(BinflowError::InvalidEvent(format!(
+            "TABLE_MAP_EVENT for {database}.{table} has 0 columns"
+        )));
+    }
     let opt_meta = OptionalMetaExtractor::new(tme.iter_optional_meta()).map_err(|err| {
         BinflowError::InvalidEvent(format!("invalid TABLE_MAP_EVENT optional metadata: {err}"))
     })?;
@@ -408,11 +413,14 @@ pub fn compile_table_action(
     let mut target_types = Vec::with_capacity(selected_indices.len());
     let mut target_nullables = Vec::with_capacity(selected_indices.len());
     let mut fields = Vec::with_capacity(selected_indices.len());
+    let mut cached_projected: Vec<Option<(SupportedColType, WireLayout)>> =
+        vec![None; schema.columns.len()];
 
     for (target_idx, &wire_idx) in selected_indices.iter().enumerate() {
         wire_to_target[wire_idx] = Some(target_idx);
         let col = &schema.columns[wire_idx];
-        let (arrow_col, _wire) = resolve_supported_column(schema, col)?;
+        let (arrow_col, wire) = resolve_supported_column(schema, col)?;
+        cached_projected[wire_idx] = Some((arrow_col, wire));
         target_types.push(arrow_col);
         target_nullables.push(col.nullable);
         fields.push(Field::new(&col.name, arrow_col.arrow_type(), col.nullable));
@@ -421,14 +429,14 @@ pub fn compile_table_action(
     let mut wire_ops = Vec::with_capacity(schema.columns.len());
     for (wire_idx, col) in schema.columns.iter().enumerate() {
         if let Some(target_idx) = wire_to_target[wire_idx] {
-            let (arrow_col, wire) = resolve_supported_column(schema, col)?;
+            let (arrow_col, wire) = cached_projected[wire_idx].expect("projected column resolved");
             wire_ops.push(ColumnOp::Decode {
                 target_idx,
                 arrow_col,
                 wire,
             });
         } else {
-            let wire = resolve_skip_wire_layout(schema, col)?;
+            let (wire, _arrow_opt) = resolve_wire_layout(schema, col)?;
             wire_ops.push(ColumnOp::Skip { wire });
         }
     }
@@ -478,175 +486,176 @@ fn string_max_byte_len(meta: [u8; 2], meta_len: u8) -> usize {
     }
 }
 
+fn resolve_bytes_or_utf8(
+    schema: &TableSchema,
+    col: &ColumnSchema,
+    wire: WireLayout,
+) -> (WireLayout, Option<SupportedColType>) {
+    let supported = match col.charset_id {
+        Some(CHARSET_BINARY) => Some(SupportedColType::Binary),
+        Some(cs) if is_utf8mb4_collation(cs) => Some(SupportedColType::Utf8),
+        _ => None,
+    };
+    let _ = schema;
+    (wire, supported)
+}
+
+fn validate_blob_len_bytes(
+    schema: &TableSchema,
+    col: &ColumnSchema,
+    len_bytes: u8,
+) -> Result<u8, BinflowError> {
+    if !(1..=4).contains(&len_bytes) {
+        return Err(BinflowError::InvalidEvent(format!(
+            "invalid variable length metadata {} on {}.{}.{}",
+            len_bytes, schema.database, schema.table, col.name
+        )));
+    }
+    Ok(len_bytes)
+}
+
 fn resolve_supported_column(
     schema: &TableSchema,
     col: &ColumnSchema,
 ) -> Result<(SupportedColType, WireLayout), BinflowError> {
-    use ColumnType::*;
-    match col.col_type {
-        MYSQL_TYPE_TINY => {
-            if col.is_unsigned {
-                Ok((SupportedColType::UInt8, WireLayout::U8))
-            } else {
-                Ok((SupportedColType::Int8, WireLayout::I8))
-            }
-        }
-        MYSQL_TYPE_SHORT => {
-            if col.is_unsigned {
-                Ok((SupportedColType::UInt16, WireLayout::U16))
-            } else {
-                Ok((SupportedColType::Int16, WireLayout::I16))
-            }
-        }
-        MYSQL_TYPE_INT24 => {
-            if col.is_unsigned {
-                Ok((SupportedColType::UInt32, WireLayout::U24))
-            } else {
-                Ok((SupportedColType::Int32, WireLayout::I24))
-            }
-        }
-        MYSQL_TYPE_LONG => {
-            if col.is_unsigned {
-                Ok((SupportedColType::UInt32, WireLayout::U32))
-            } else {
-                Ok((SupportedColType::Int32, WireLayout::I32))
-            }
-        }
-        MYSQL_TYPE_LONGLONG => {
-            if col.is_unsigned {
-                Ok((SupportedColType::UInt64, WireLayout::U64))
-            } else {
-                Ok((SupportedColType::Int64, WireLayout::I64))
-            }
-        }
-        MYSQL_TYPE_TINY_BLOB | MYSQL_TYPE_MEDIUM_BLOB | MYSQL_TYPE_LONG_BLOB | MYSQL_TYPE_BLOB => {
-            let len_bytes = col.meta[0];
-            if !(1..=4).contains(&len_bytes) {
-                return Err(BinflowError::InvalidEvent(format!(
-                    "invalid BLOB length metadata {} on {}.{}",
-                    len_bytes, schema.database, schema.table
-                )));
-            }
-            match col.charset_id {
-                Some(CHARSET_BINARY) => {
-                    Ok((SupportedColType::Binary, WireLayout::Blob { len_bytes }))
-                }
-                Some(cs) if is_utf8mb4_collation(cs) => {
-                    Ok((SupportedColType::Utf8, WireLayout::Blob { len_bytes }))
-                }
-                other => Err(BinflowError::UnsupportedEvent(format!(
-                    "unsupported BLOB/TEXT charset {other:?} on {}.{}.{}",
-                    schema.database, schema.table, col.name
-                ))),
-            }
-        }
-        MYSQL_TYPE_VARCHAR | MYSQL_TYPE_VAR_STRING => {
-            let max_len = u16::from_le_bytes(col.meta) as usize;
-            let len_is_two_bytes = max_len >= 256;
-            match col.charset_id {
-                Some(CHARSET_BINARY) => Ok((
-                    SupportedColType::Binary,
-                    WireLayout::VarBytes { len_is_two_bytes },
-                )),
-                Some(cs) if is_utf8mb4_collation(cs) => Ok((
-                    SupportedColType::Utf8,
-                    WireLayout::VarBytes { len_is_two_bytes },
-                )),
-                other => Err(BinflowError::UnsupportedEvent(format!(
-                    "unsupported VARCHAR charset {other:?} on {}.{}.{}",
-                    schema.database, schema.table, col.name
-                ))),
-            }
-        }
-        MYSQL_TYPE_STRING => {
-            let max_len = string_max_byte_len(col.meta, col.meta_len);
-            let len_is_two_bytes = max_len >= 256;
-            match col.charset_id {
-                Some(CHARSET_BINARY) => Ok((
-                    SupportedColType::Binary,
-                    WireLayout::VarBytes { len_is_two_bytes },
-                )),
-                Some(cs) if is_utf8mb4_collation(cs) => Ok((
-                    SupportedColType::Utf8,
-                    WireLayout::VarBytes { len_is_two_bytes },
-                )),
-                other => Err(BinflowError::UnsupportedEvent(format!(
-                    "unsupported STRING charset {other:?} on {}.{}.{}",
-                    schema.database, schema.table, col.name
-                ))),
-            }
-        }
-        other => Err(BinflowError::UnsupportedEvent(format!(
-            "unsupported column type {other:?} on {}.{}.{}",
-            schema.database, schema.table, col.name
+    let (wire, supported_opt) = resolve_wire_layout(schema, col)?;
+    match supported_opt {
+        Some(arrow_col) => Ok((arrow_col, wire)),
+        None => Err(BinflowError::UnsupportedEvent(format!(
+            "unsupported column type {:?} (charset {:?}) on {}.{}.{}",
+            col.col_type, col.charset_id, schema.database, schema.table, col.name
         ))),
     }
 }
 
-fn resolve_skip_wire_layout(
+fn resolve_wire_layout(
     schema: &TableSchema,
     col: &ColumnSchema,
-) -> Result<WireLayout, BinflowError> {
-    if let Ok((_arrow, wire)) = resolve_supported_column(schema, col) {
-        return Ok(wire);
-    }
+) -> Result<(WireLayout, Option<SupportedColType>), BinflowError> {
     use ColumnType::*;
     match col.col_type {
-        MYSQL_TYPE_FLOAT | MYSQL_TYPE_TIMESTAMP | MYSQL_TYPE_DATE | MYSQL_TYPE_NEWDATE => {
-            Ok(WireLayout::FixedLen(4))
-        }
-        MYSQL_TYPE_DOUBLE | MYSQL_TYPE_DATETIME => Ok(WireLayout::FixedLen(8)),
-        MYSQL_TYPE_YEAR => Ok(WireLayout::FixedLen(1)),
-        MYSQL_TYPE_TIME => Ok(WireLayout::FixedLen(3)),
-        MYSQL_TYPE_TIMESTAMP2 => {
-            let frac_bytes = col.meta[0].div_ceil(2) as usize;
-            Ok(WireLayout::FixedLen(4 + frac_bytes))
-        }
-        MYSQL_TYPE_DATETIME2 => {
-            let frac_bytes = col.meta[0].div_ceil(2) as usize;
-            Ok(WireLayout::FixedLen(5 + frac_bytes))
-        }
-        MYSQL_TYPE_TIME2 => {
-            let frac_bytes = col.meta[0].div_ceil(2) as usize;
-            Ok(WireLayout::FixedLen(3 + frac_bytes))
-        }
-        MYSQL_TYPE_BIT => {
-            let n_bits = col.meta[1] as usize * 8 + col.meta[0] as usize;
-            Ok(WireLayout::FixedBytes {
-                len: n_bits.div_ceil(8),
-            })
-        }
-        MYSQL_TYPE_JSON | MYSQL_TYPE_GEOMETRY | MYSQL_TYPE_VECTOR => Ok(WireLayout::Blob {
-            len_bytes: if col.col_type == MYSQL_TYPE_JSON {
-                4
+        MYSQL_TYPE_TINY => Ok((
+            if col.is_unsigned {
+                WireLayout::U8
             } else {
-                col.meta[0]
+                WireLayout::I8
             },
-        }),
+            Some(if col.is_unsigned {
+                SupportedColType::UInt8
+            } else {
+                SupportedColType::Int8
+            }),
+        )),
+        MYSQL_TYPE_SHORT => Ok((
+            if col.is_unsigned {
+                WireLayout::U16
+            } else {
+                WireLayout::I16
+            },
+            Some(if col.is_unsigned {
+                SupportedColType::UInt16
+            } else {
+                SupportedColType::Int16
+            }),
+        )),
+        MYSQL_TYPE_INT24 => Ok((
+            if col.is_unsigned {
+                WireLayout::U24
+            } else {
+                WireLayout::I24
+            },
+            Some(if col.is_unsigned {
+                SupportedColType::UInt32
+            } else {
+                SupportedColType::Int32
+            }),
+        )),
+        MYSQL_TYPE_LONG => Ok((
+            if col.is_unsigned {
+                WireLayout::U32
+            } else {
+                WireLayout::I32
+            },
+            Some(if col.is_unsigned {
+                SupportedColType::UInt32
+            } else {
+                SupportedColType::Int32
+            }),
+        )),
+        MYSQL_TYPE_LONGLONG => Ok((
+            if col.is_unsigned {
+                WireLayout::U64
+            } else {
+                WireLayout::I64
+            },
+            Some(if col.is_unsigned {
+                SupportedColType::UInt64
+            } else {
+                SupportedColType::Int64
+            }),
+        )),
         MYSQL_TYPE_TINY_BLOB | MYSQL_TYPE_MEDIUM_BLOB | MYSQL_TYPE_LONG_BLOB | MYSQL_TYPE_BLOB => {
-            let len_bytes = col.meta[0];
-            if !(1..=4).contains(&len_bytes) {
-                return Err(BinflowError::InvalidEvent(format!(
-                    "invalid BLOB length metadata {} on {}.{}",
-                    len_bytes, schema.database, schema.table
-                )));
-            }
-            Ok(WireLayout::Blob { len_bytes })
+            let len_bytes = validate_blob_len_bytes(schema, col, col.meta[0])?;
+            Ok(resolve_bytes_or_utf8(
+                schema,
+                col,
+                WireLayout::Blob { len_bytes },
+            ))
         }
         MYSQL_TYPE_VARCHAR | MYSQL_TYPE_VAR_STRING => {
             let max_len = u16::from_le_bytes(col.meta) as usize;
-            Ok(WireLayout::VarBytes {
-                len_is_two_bytes: max_len >= 256,
-            })
+            Ok(resolve_bytes_or_utf8(
+                schema,
+                col,
+                WireLayout::VarBytes {
+                    len_is_two_bytes: max_len >= 256,
+                },
+            ))
         }
         MYSQL_TYPE_STRING => {
             let max_len = string_max_byte_len(col.meta, col.meta_len);
-            Ok(WireLayout::VarBytes {
-                len_is_two_bytes: max_len >= 256,
-            })
+            Ok(resolve_bytes_or_utf8(
+                schema,
+                col,
+                WireLayout::VarBytes {
+                    len_is_two_bytes: max_len >= 256,
+                },
+            ))
+        }
+        MYSQL_TYPE_FLOAT | MYSQL_TYPE_TIMESTAMP | MYSQL_TYPE_DATE | MYSQL_TYPE_NEWDATE => {
+            Ok((WireLayout::FixedLen(4), None))
+        }
+        MYSQL_TYPE_DOUBLE | MYSQL_TYPE_DATETIME => Ok((WireLayout::FixedLen(8), None)),
+        MYSQL_TYPE_YEAR => Ok((WireLayout::FixedLen(1), None)),
+        MYSQL_TYPE_TIME => Ok((WireLayout::FixedLen(3), None)),
+        MYSQL_TYPE_TIMESTAMP2 => {
+            let frac_bytes = col.meta[0].div_ceil(2) as usize;
+            Ok((WireLayout::FixedLen(4 + frac_bytes), None))
+        }
+        MYSQL_TYPE_DATETIME2 => {
+            let frac_bytes = col.meta[0].div_ceil(2) as usize;
+            Ok((WireLayout::FixedLen(5 + frac_bytes), None))
+        }
+        MYSQL_TYPE_TIME2 => {
+            let frac_bytes = col.meta[0].div_ceil(2) as usize;
+            Ok((WireLayout::FixedLen(3 + frac_bytes), None))
+        }
+        MYSQL_TYPE_BIT => {
+            let n_bits = col.meta[1] as usize * 8 + col.meta[0] as usize;
+            Ok((
+                WireLayout::FixedBytes {
+                    len: n_bits.div_ceil(8),
+                },
+                None,
+            ))
+        }
+        MYSQL_TYPE_JSON => Ok((WireLayout::Blob { len_bytes: 4 }, None)),
+        MYSQL_TYPE_GEOMETRY | MYSQL_TYPE_VECTOR => {
+            let len_bytes = validate_blob_len_bytes(schema, col, col.meta[0])?;
+            Ok((WireLayout::Blob { len_bytes }, None))
         }
         other => Err(BinflowError::UnsupportedEvent(format!(
-            "cannot safely skip unprojected column {}.{}.{} of type {other:?}",
+            "unsupported column type {other:?} on {}.{}.{}",
             schema.database, schema.table, col.name
         ))),
     }
@@ -1010,6 +1019,55 @@ pub fn verify_full_row_images(rows_event: &ParsedRowsEvent<'_>) -> Result<(), Bi
     Ok(())
 }
 
+/// Pre-validates a `ParsedRowsEvent` without allocating any Arrow builders and measures
+/// `(row_count, projected_variable_payload_bytes)` in O(rows) pointer steps.
+pub fn measure_rows_event_prealloc(
+    rows_event: &ParsedRowsEvent<'_>,
+    plan: &DecodePlan,
+) -> Result<(usize, usize), BinflowError> {
+    let col_count = plan.wire_ops.len();
+    if rows_event.num_columns != col_count {
+        return Err(BinflowError::SchemaMismatch(format!(
+            "RowsEvent column count {} does not match TableMap column count {col_count} for {}.{}",
+            rows_event.num_columns, plan.database, plan.table
+        )));
+    }
+    verify_full_row_images(rows_event)?;
+
+    let mut cursor = RowCursor::new(rows_event.rows_data);
+    let null_bitmap_len = col_count.div_ceil(8);
+    let images_per_row = match rows_event.op {
+        RowsOp::Update => 2usize,
+        RowsOp::Insert | RowsOp::Delete => 1usize,
+    };
+    let mut row_count = 0usize;
+    let mut projected_var_bytes = 0usize;
+
+    while !cursor.is_empty() {
+        for _ in 0..images_per_row {
+            let null_bitmap = cursor.take(null_bitmap_len, "row null bitmap")?;
+            for (col_idx, op) in plan.wire_ops.iter().enumerate() {
+                let is_null = (null_bitmap[col_idx / 8] >> (col_idx % 8)) & 1 != 0;
+                if is_null {
+                    continue;
+                }
+                match op {
+                    ColumnOp::Decode { wire, .. } => {
+                        let var_len = advance_cell(&mut cursor, *wire)?;
+                        projected_var_bytes = projected_var_bytes.saturating_add(var_len);
+                    }
+                    ColumnOp::Skip { wire } => {
+                        advance_cell(&mut cursor, *wire)?;
+                    }
+                }
+            }
+        }
+        row_count += 1;
+    }
+
+    Ok((row_count, projected_var_bytes))
+}
+
 /// Decodes all rows of a `ParsedRowsEvent` directly into `builder` according to `plan`,
 /// returning the number of rows appended.
 pub fn decode_rows_into_builder(
@@ -1195,33 +1253,40 @@ fn decode_cell(
 }
 
 fn skip_cell(cursor: &mut RowCursor<'_>, wire: WireLayout) -> Result<(), BinflowError> {
+    advance_cell(cursor, wire).map(|_| ())
+}
+
+fn advance_cell(cursor: &mut RowCursor<'_>, wire: WireLayout) -> Result<usize, BinflowError> {
     match wire {
         WireLayout::I8 | WireLayout::U8 => {
             cursor.take(1, "1-byte int")?;
+            Ok(0)
         }
         WireLayout::I16 | WireLayout::U16 => {
             cursor.take(2, "2-byte int")?;
+            Ok(0)
         }
         WireLayout::I24 | WireLayout::U24 => {
             cursor.take(3, "3-byte int")?;
+            Ok(0)
         }
         WireLayout::I32 | WireLayout::U32 => {
             cursor.take(4, "4-byte int")?;
+            Ok(0)
         }
         WireLayout::I64 | WireLayout::U64 => {
             cursor.take(8, "8-byte int")?;
+            Ok(0)
         }
-        WireLayout::Blob { len_bytes } => {
-            let _ = take_blob_slice(cursor, len_bytes)?;
-        }
+        WireLayout::Blob { len_bytes } => Ok(take_blob_slice(cursor, len_bytes)?.len()),
         WireLayout::VarBytes { len_is_two_bytes } => {
-            let _ = take_var_slice(cursor, len_is_two_bytes)?;
+            Ok(take_var_slice(cursor, len_is_two_bytes)?.len())
         }
         WireLayout::FixedBytes { len } | WireLayout::FixedLen(len) => {
             cursor.take(len, "fixed-length skipped column")?;
+            Ok(0)
         }
     }
-    Ok(())
 }
 
 fn take_blob_slice<'a>(
