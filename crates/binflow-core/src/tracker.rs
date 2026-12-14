@@ -84,6 +84,10 @@ impl TransactionTracker {
         self.acc.committed_tx_count()
     }
 
+    pub fn has_pending_committed(&self) -> bool {
+        self.acc.committed_tx_count() > 0
+    }
+
     pub(crate) fn total_rows(&self) -> usize {
         self.acc.total_rows()
     }

@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+mod stream;
+
 use arrow_array::{Array, RecordBatch};
 use arrow_pyarrow::ToPyArrow;
 use binflow_core::{
@@ -378,10 +380,12 @@ fn _test_read_files_tracker<'py>(
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<stream::NativeStream>()?;
     m.add_function(wrap_pyfunction!(_native_version, m)?)?;
     m.add_function(wrap_pyfunction!(_test_read_file, m)?)?;
     m.add_function(wrap_pyfunction!(_test_read_file_with_addrs, m)?)?;
     m.add_function(wrap_pyfunction!(_test_read_files_tracker, m)?)?;
+    m.add_function(wrap_pyfunction!(stream::_open_mysql_stream, m)?)?;
     Ok(())
 }
 
