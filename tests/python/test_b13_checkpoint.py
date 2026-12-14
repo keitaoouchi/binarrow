@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sqlite3
 import struct
 import subprocess
 import sys
 import zlib
-
-import pytest
+from pathlib import Path
 
 import binflow as bf
+import pytest
 from binflow.checkpoint import FileStore, SQLiteStore
 
 
@@ -33,6 +32,7 @@ def _subprocess_env() -> dict[str, str]:
 def _run_crash_script(code: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-c", code, *args],
+        check=False,
         capture_output=True,
         text=True,
         env=_subprocess_env(),
@@ -121,12 +121,12 @@ def test_input_validation_errors(tmp_path: Path) -> None:
         SQLiteStore(tmp_path / "a.db", key="")
     with pytest.raises(TypeError):
         SQLiteStore(tmp_path / "a.db", key=123)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="path must not be empty"):
         SQLiteStore("", key="k")
     with pytest.raises(TypeError):
         SQLiteStore(b"a.db", key="k")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="path must not be empty"):
         FileStore("")
     with pytest.raises(TypeError):
         FileStore(b"a.cp")  # type: ignore[arg-type]

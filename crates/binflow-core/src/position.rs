@@ -498,13 +498,13 @@ fn checked_u16_len(len: usize, field: &str) -> Result<u16, BinflowError> {
 }
 
 fn push_u32_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
-    let len = u32::try_from(bytes.len()).expect("binary field length exceeds u32::MAX");
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
 fn hash_u32_len(hasher: &mut Sha256, len: usize) {
-    let len = u32::try_from(len).expect("subscription collection length exceeds u32::MAX");
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
     hasher.update(len.to_be_bytes());
 }
 

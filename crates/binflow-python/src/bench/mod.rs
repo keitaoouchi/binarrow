@@ -47,7 +47,7 @@ pub(crate) fn _bench_monotonic_ns() -> u64 {
 }
 
 fn array_data_bytes(data: &ArrayData) -> usize {
-    let mut total: usize = data.buffers().iter().map(|b| b.len()).sum();
+    let mut total: usize = data.buffers().iter().map(arrow_buffer::Buffer::len).sum();
     for child in data.child_data() {
         total += array_data_bytes(child);
     }
@@ -82,7 +82,7 @@ fn hash_struct_row(
         hasher.update([1u8]);
         match field.data_type() {
             DataType::Int32 => {
-                hasher.update(arr.as_primitive::<Int32Type>().value(row_idx).to_le_bytes())
+                hasher.update(arr.as_primitive::<Int32Type>().value(row_idx).to_le_bytes());
             }
             DataType::UInt32 => hasher.update(
                 arr.as_primitive::<UInt32Type>()
@@ -220,13 +220,13 @@ fn prepare_workload_and_policy(
     target_rows: usize,
     target_tx: usize,
 ) -> PyResult<(Arc<BuiltWorkload>, Subscription, BatchPolicy)> {
-    let built = get_or_build_workload(workload).map_err(|e| crate::map_binflow_err(py, e))?;
+    let built = get_or_build_workload(workload).map_err(|e| crate::map_binflow_err(py, &e))?;
     let sub = if projected {
         let (tbl, cols) = built.projected_cols.clone().ok_or_else(|| {
             pyo3::exceptions::PyValueError::new_err("workload has no projection target")
         })?;
         Subscription::new([(tbl, ColumnSelection::Projected(cols))])
-            .map_err(|e| crate::map_binflow_err(py, e))?
+            .map_err(|e| crate::map_binflow_err(py, &e))?
     } else {
         built.sub_all.clone()
     };
@@ -273,11 +273,11 @@ pub(crate) fn _bench_decode_layer<'py>(
             let elapsed_ns = t0.elapsed().as_nanos() as u64;
             Ok((elapsed_ns, result))
         })
-        .map_err(|e| crate::map_binflow_err(py, e))?;
+        .map_err(|e| crate::map_binflow_err(py, &e))?;
 
     let (output_bytes, logical_sha256) = if verify {
         let ob = changeset_output_bytes(&css);
-        let sha = hash_changesets_logical(&css).map_err(|e| crate::map_binflow_err(py, e))?;
+        let sha = hash_changesets_logical(&css).map_err(|e| crate::map_binflow_err(py, &e))?;
         (ob, sha)
     } else {
         (0usize, String::new())
@@ -312,7 +312,7 @@ impl BenchPreparedBatches {
     fn export_all<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let out = PyList::empty(py);
         for cs in &self.css {
-            out.append(crate::changeset_to_py(py, cs.clone())?)?;
+            out.append(crate::changeset_to_py(py, cs)?)?;
         }
         Ok(out)
     }
@@ -334,6 +334,6 @@ pub(crate) fn _bench_prepare_ffiboundary(
     let (built, sub, policy) =
         prepare_workload_and_policy(py, workload, projected, target_rows, target_tx)?;
     let css = run_direct_tracker(&built.events, &sub, policy)
-        .map_err(|e| crate::map_binflow_err(py, e))?;
+        .map_err(|e| crate::map_binflow_err(py, &e))?;
     Ok(BenchPreparedBatches { css })
 }

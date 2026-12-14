@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from contextlib import suppress
 import errno
 import os
+import tempfile
+from contextlib import suppress
 from os import PathLike
 from pathlib import Path
-import tempfile
 
 _IGNORED_DIR_OPEN_ERRNOS = frozenset(
     {
@@ -80,7 +80,7 @@ def mkdir_p_and_fsync(directory: Path) -> None:
         target.mkdir(exist_ok=True)
     if existing_ancestor.exists():
         fsync_dir(existing_ancestor)
-    for target in reversed(missing[:-1]):
+    for target in reversed(missing):
         fsync_dir(target)
 
 

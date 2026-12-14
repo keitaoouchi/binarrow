@@ -214,7 +214,7 @@ pub(super) fn run_row_api_decode(
 fn build_struct_from_dto_cols(
     plan: &DecodePlan,
     n: usize,
-    cols: Vec<Vec<DtoCell>>,
+    cols: &[Vec<DtoCell>],
     mut nb: NullBufferBuilder,
 ) -> Result<StructArray, BinflowError> {
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(plan.row_fields.len());
@@ -305,13 +305,13 @@ fn build_arrow_batch_from_dtos(
     let before_arr: ArrayRef = Arc::new(build_struct_from_dto_cols(
         plan,
         n,
-        before_cols,
+        &before_cols,
         before_nulls,
     )?);
     let after_arr: ArrayRef = Arc::new(build_struct_from_dto_cols(
         plan,
         n,
-        after_cols,
+        &after_cols,
         after_nulls,
     )?);
     RecordBatch::try_new(

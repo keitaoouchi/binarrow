@@ -70,9 +70,13 @@ pub fn verify_crc32_and_payload(raw_event: &[u8]) -> Result<&[u8], BinflowError>
         )));
     }
 
-    let hdr_bytes: &[u8; BINLOG_HEADER_LEN] = raw_event[..BINLOG_HEADER_LEN]
-        .try_into()
-        .expect("fixed 19-byte header slice");
+    let Some(hdr_bytes) = raw_event.first_chunk::<BINLOG_HEADER_LEN>() else {
+        return Err(BinflowError::InvalidEvent(format!(
+            "binlog event length {} is smaller than {} bytes required for header + CRC32",
+            raw_event.len(),
+            BINLOG_HEADER_LEN + BINLOG_CRC32_LEN
+        )));
+    };
     let header = BinlogHeader::from_bytes(hdr_bytes);
     if raw_event.len() != header.event_size as usize {
         return Err(BinflowError::InvalidEvent(format!(
@@ -83,11 +87,12 @@ pub fn verify_crc32_and_payload(raw_event: &[u8]) -> Result<&[u8], BinflowError>
     }
 
     let crc_offset = raw_event.len() - BINLOG_CRC32_LEN;
-    let stored_crc = u32::from_le_bytes(
-        raw_event[crc_offset..]
-            .try_into()
-            .expect("fixed 4-byte crc slice"),
-    );
+    let Some(crc_bytes) = raw_event.last_chunk::<BINLOG_CRC32_LEN>() else {
+        return Err(BinflowError::InvalidEvent(
+            "binlog event missing 4-byte CRC32 trailer".into(),
+        ));
+    };
+    let stored_crc = u32::from_le_bytes(*crc_bytes);
 
     let actual_crc = compute_event_crc32(&raw_event[..crc_offset], &header);
     if actual_crc != stored_crc {
@@ -106,15 +111,12 @@ pub fn verify_frame_to_event(
     raw_event: &[u8],
     expect_crc32: bool,
 ) -> Result<VerifiedEvent, BinflowError> {
-    if raw_event.len() < BINLOG_HEADER_LEN {
+    let Some(hdr_bytes) = raw_event.first_chunk::<BINLOG_HEADER_LEN>() else {
         return Err(BinflowError::InvalidEvent(format!(
             "binlog event length {} is smaller than {BINLOG_HEADER_LEN} bytes",
             raw_event.len()
         )));
-    }
-    let hdr_bytes: &[u8; BINLOG_HEADER_LEN] = raw_event[..BINLOG_HEADER_LEN]
-        .try_into()
-        .expect("fixed 19-byte header slice");
+    };
     let header = BinlogHeader::from_bytes(hdr_bytes);
     if header.event_type == TRANSACTION_PAYLOAD_EVENT_TYPE {
         return Err(BinflowError::UnsupportedEvent(
@@ -179,7 +181,14 @@ impl FormatDescriptionInfo {
             )));
         }
 
-        let alg_byte = *payload.last().expect("length >= FDE_FIXED_BODY_LEN + 1");
+        let Some((&alg_byte, event_type_header_lengths)) =
+            payload[FDE_FIXED_BODY_LEN..].split_last()
+        else {
+            return Err(BinflowError::InvalidEvent(format!(
+                "FORMAT_DESCRIPTION_EVENT payload truncated: {} bytes",
+                payload.len()
+            )));
+        };
         let checksum_alg = match alg_byte {
             CHECKSUM_ALG_NONE => {
                 return Err(BinflowError::UnsupportedEvent(
@@ -194,7 +203,7 @@ impl FormatDescriptionInfo {
             }
         };
 
-        let event_type_header_lengths = payload[FDE_FIXED_BODY_LEN..payload.len() - 1].to_vec();
+        let event_type_header_lengths = event_type_header_lengths.to_vec();
         Ok(Self {
             binlog_version,
             server_version,

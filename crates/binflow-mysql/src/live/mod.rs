@@ -413,6 +413,18 @@ impl LiveBinlogStream {
             )));
         }
         if next_file != self.current_file {
+            if next_pos != BINLOG_START_POSITION {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "ROTATE_EVENT switching from {} to {next_file} must start at position {BINLOG_START_POSITION}, got {next_pos}",
+                    self.current_file
+                )));
+            }
+            if is_fake && !self.seen_initial_fde {
+                return Err(BinflowError::CheckpointError(format!(
+                    "unexpected initial fake ROTATE_EVENT switching from requested {} to {next_file} before FORMAT_DESCRIPTION_EVENT",
+                    self.current_file
+                )));
+            }
             self.current_file = next_file;
             self.expected_next_pos = next_pos;
             self.start_position = next_pos;
@@ -622,7 +634,7 @@ mod tests {
         let rot_err = s.process_frame(&bad_rot).unwrap_err();
         assert!(matches!(rot_err, BinflowError::InvalidEvent(_)));
 
-        // Fake ROTATE_EVENT switching files resets seen_initial_fde.
+        // Fake ROTATE_EVENT switching files resets seen_initial_fde (only valid once initial FDE was seen).
         s.seen_initial_fde = true;
         let mut ok_rot_payload = Vec::new();
         ok_rot_payload.extend_from_slice(&4u64.to_le_bytes());
@@ -631,5 +643,30 @@ mod tests {
         s.process_frame(&ok_rot).unwrap();
         assert_eq!(s.current_file, "mysql-bin.000002");
         assert!(!s.seen_initial_fde);
+    }
+
+    #[test]
+    fn rejects_initial_fake_rotate_file_jump_and_nonzero_rotate_offset() {
+        // Initial fake ROTATE_EVENT switching files before initial FDE -> CheckpointError.
+        let mut s_init = make_dummy_stream(4);
+        let mut jump_payload = Vec::new();
+        jump_payload.extend_from_slice(&4u64.to_le_bytes());
+        jump_payload.extend_from_slice(b"mysql-bin.000099");
+        let jump_rot = make_raw_frame(event_type::ROTATE_EVENT, 0, &jump_payload);
+        let err = s_init.process_frame(&jump_rot).unwrap_err();
+        assert!(matches!(err, BinflowError::CheckpointError(_)), "{err:?}");
+
+        // ROTATE_EVENT switching files with next_pos != 4 -> InvalidEvent.
+        let mut s_rot = make_dummy_stream(4);
+        s_rot.seen_initial_fde = true;
+        let mut bad_offset = Vec::new();
+        bad_offset.extend_from_slice(&120u64.to_le_bytes());
+        bad_offset.extend_from_slice(b"mysql-bin.000002");
+        let bad_offset_rot = make_raw_frame(event_type::ROTATE_EVENT, 0, &bad_offset);
+        let offset_err = s_rot.process_frame(&bad_offset_rot).unwrap_err();
+        assert!(
+            matches!(offset_err, BinflowError::InvalidEvent(_)),
+            "{offset_err:?}"
+        );
     }
 }

@@ -49,7 +49,11 @@ struct WorkerExitGuard(Arc<SharedState>);
 impl Drop for WorkerExitGuard {
     fn drop(&mut self) {
         {
-            let mut slot = self.0.mu.lock().unwrap_or_else(|e| e.into_inner());
+            let mut slot = self
+                .0
+                .mu
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             slot.terminated = true;
             slot.demand = false;
         }
@@ -75,7 +79,11 @@ impl Drop for NativeStream {
 impl NativeStream {
     fn signal_close(&self) {
         {
-            let mut slot = self.shared.mu.lock().unwrap_or_else(|e| e.into_inner());
+            let mut slot = self
+                .shared
+                .mu
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             slot.closed = true;
             slot.demand = false;
             slot.delivery = None;
@@ -87,7 +95,11 @@ impl NativeStream {
 
     fn join_worker(&self, py: Option<Python<'_>>) {
         self.signal_close();
-        let mut handle = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut handle = self
+            .worker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let Some(h) = handle.take() else {
             return;
         };
@@ -125,7 +137,10 @@ impl NativeStream {
 
         let shared = Arc::clone(&self.shared);
         let result = py.detach(move || -> Result<Option<CoreChangeSet>, BinflowError> {
-            let mut slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
+            let mut slot = shared
+                .mu
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if slot.closed {
                     return Ok(None);
@@ -140,14 +155,17 @@ impl NativeStream {
                     slot.demand = true;
                     shared.demand_notify.notify_one();
                 }
-                slot = shared.py_cv.wait(slot).unwrap_or_else(|e| e.into_inner());
+                slot = shared
+                    .py_cv
+                    .wait(slot)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         });
 
         match result {
-            Ok(Some(cs)) => changeset_to_py(py, cs),
+            Ok(Some(cs)) => changeset_to_py(py, &cs),
             Ok(None) => Ok(py.None().into_bound(py)),
-            Err(err) => Err(map_binflow_err(py, err)),
+            Err(err) => Err(map_binflow_err(py, &err)),
         }
     }
 
@@ -163,7 +181,7 @@ fn parse_live_start(py: Python<'_>, start: &Bound<'_, PyAny>) -> PyResult<LiveSt
         if bytes.is_empty() {
             return Err(map_binflow_err(
                 py,
-                BinflowError::CheckpointError("checkpoint token must not be empty".into()),
+                &BinflowError::CheckpointError("checkpoint token must not be empty".into()),
             ));
         }
         return Ok(LiveStart::Resume(bytes.to_vec()));
@@ -173,7 +191,7 @@ fn parse_live_start(py: Python<'_>, start: &Bound<'_, PyAny>) -> PyResult<LiveSt
     if start.is_instance(&fp_cls)? {
         let filename: String = start.getattr("filename")?.extract()?;
         let pos: u64 = start.getattr("position")?.extract()?;
-        let fp = FilePosition::new(filename, pos).map_err(|e| map_binflow_err(py, e))?;
+        let fp = FilePosition::new(filename, pos).map_err(|e| map_binflow_err(py, &e))?;
         return Ok(LiveStart::Initial(fp));
     }
     Err(PyTypeError::new_err(
@@ -256,7 +274,7 @@ pub(crate) fn _open_mysql_stream(
     if let Err(err) = ready_res {
         let _ = close_tx.send(true);
         let _ = py.detach(move || handle.join());
-        return Err(map_binflow_err(py, err));
+        return Err(map_binflow_err(py, &err));
     }
 
     Ok(NativeStream {
@@ -446,7 +464,10 @@ async fn wait_for_demand(shared: &Arc<SharedState>, close_rx: &mut watch::Receiv
         let notified = shared.demand_notify.notified();
         tokio::pin!(notified);
         {
-            let slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = shared
+                .mu
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if slot.closed {
                 return false;
             }
@@ -464,7 +485,10 @@ async fn wait_for_demand(shared: &Arc<SharedState>, close_rx: &mut watch::Receiv
 
 fn deliver(shared: &Arc<SharedState>, item: Result<Option<CoreChangeSet>, BinflowError>) {
     {
-        let mut slot = shared.mu.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = shared
+            .mu
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if slot.closed {
             return;
         }

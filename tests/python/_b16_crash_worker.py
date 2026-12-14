@@ -37,11 +37,7 @@ def main() -> None:
         linger_ms=50,
     )
 
-    real_cp: SQLiteStore | FileStore
-    if cp_kind == "sqlite":
-        real_cp = SQLiteStore(cp_path, key=cp_key)
-    else:
-        real_cp = FileStore(cp_path)
+    real_cp: SQLiteStore | FileStore = SQLiteStore(cp_path, key=cp_key) if cp_kind == "sqlite" else FileStore(cp_path)
 
     real_sink = ParquetSink(sink_dir)
     pipe_holder: dict[str, bf.Pipeline] = {}
@@ -50,12 +46,18 @@ def main() -> None:
     if crash_mode == "mid_staging":
         orig_replace = os.replace
 
-        def _crashing_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        def _crashing_replace(
+            src: str | os.PathLike[str],
+            dst: str | os.PathLike[str],
+            *,
+            src_dir_fd: int | None = None,
+            dst_dir_fd: int | None = None,
+        ) -> None:
             if pathlib.Path(dst).name == MANIFEST_FILENAME and write_counter + 1 >= crash_after_writes:
                 os._exit(77)
-            orig_replace(src, dst)
+            orig_replace(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
 
-        os.replace = _crashing_replace
+        os.replace = _crashing_replace  # type: ignore[assignment]
 
     class CrashSink:
         def write(self, changes: bf.ChangeSet, /) -> None:

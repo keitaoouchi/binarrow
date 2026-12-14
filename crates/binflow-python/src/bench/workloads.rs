@@ -465,13 +465,17 @@ static WORKLOAD_CACHE: OnceLock<Mutex<HashMap<String, Arc<BuiltWorkload>>>> = On
 
 pub(super) fn get_or_build_workload(name: &str) -> Result<Arc<BuiltWorkload>, BinflowError> {
     let cache = WORKLOAD_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(existing) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
+    if let Some(existing) = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(name)
+    {
         return Ok(Arc::clone(existing));
     }
     let built = Arc::new(build_workload(name)?);
     cache
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(name.to_owned(), Arc::clone(&built));
     Ok(built)
 }

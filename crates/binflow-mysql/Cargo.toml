@@ -11,9 +11,7 @@ bench-control = []
 
 [dependencies]
 binflow-core = { path = "../binflow-core" }
-bytes.workspace = true
 crc32fast.workspace = true
-mysql_common.workspace = true
 rustls.workspace = true
 rustls-pemfile.workspace = true
 sha2.workspace = true
@@ -25,6 +23,11 @@ webpki-roots.workspace = true
 [dev-dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true
+bytes.workspace = true
 mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls-ring", "binlog"] }
+mysql_common.workspace = true
 proptest.workspace = true
 tempfile = "3"
+
+[lints]
+workspace = true

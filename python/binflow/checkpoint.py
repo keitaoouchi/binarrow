@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from contextlib import closing, suppress
 import os
-from os import PathLike
-from pathlib import Path
 import sqlite3
 import stat
 import struct
 import zlib
+from contextlib import closing, suppress
+from os import PathLike
+from pathlib import Path
 
 from ._fs import atomic_write_bytes, coerce_non_empty_path
 from ._types import CheckpointError

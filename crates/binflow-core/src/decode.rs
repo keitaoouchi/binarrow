@@ -37,6 +37,7 @@ pub const OP_DELETE: u8 = 3;
 
 const SCHEMA_ID_DOMAIN: &[u8] = b"binflow:schema:v1\0";
 const CHARSET_BINARY: u16 = CollationId::BINARY as u16;
+pub(crate) const MAX_ARROW_I32_BYTES: usize = i32::MAX as usize;
 
 /// Supported column types in binflow v0.1 direct Arrow decoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,8 +213,14 @@ pub fn parse_table_map(payload: &[u8]) -> Result<TableSchema, BinflowError> {
     let mut charset_iter = opt_meta.iter_charset();
     let null_bitmask = tme.null_bitmask();
 
-    // Parse per-column metadata in a single O(N) pass rather than TableMapEvent::get_column_metadata.
-    let mut meta_cursor = collect_column_metadata_bytes(&tme, col_count)?;
+    // Parse per-column metadata and real types in a single O(N) cursor pass over the raw slice
+    // rather than calling TableMapEvent::get_column_metadata/get_column_type (which rescan 0..=i).
+    let mut meta_rem = extract_table_map_metadata_slice(
+        payload,
+        tme.database_name_raw().len(),
+        tme.table_name_raw().len(),
+        col_count,
+    )?;
     let mut columns = Vec::with_capacity(col_count);
 
     for (idx, col_name) in names.into_iter().enumerate() {
@@ -227,20 +234,15 @@ pub fn parse_table_map(payload: &[u8]) -> Result<TableSchema, BinflowError> {
                 "missing column type at index {idx} in {database}.{table}"
             ))
         })?;
-        let real_col_type = tme
-            .get_column_type(idx)
-            .map_err(|err| {
-                BinflowError::UnsupportedEvent(format!(
-                    "unsupported column type in {database}.{table} column {col_name}: {err}"
-                ))
-            })?
-            .ok_or_else(|| {
-                BinflowError::InvalidEvent(format!(
-                    "missing resolved column type at index {idx} in {database}.{table}"
-                ))
-            })?;
+        let (meta_bytes, next_meta_rem) = take_column_metadata(raw_col_type, meta_rem, false, idx)?;
+        meta_rem = next_meta_rem;
+        let real_col_type = resolve_real_column_type(raw_col_type, meta_bytes).map_err(|err| {
+            BinflowError::UnsupportedEvent(format!(
+                "unsupported column type in {database}.{table} column {col_name}: {err}"
+            ))
+        })?;
 
-        let (meta_bytes, meta_len) = meta_cursor.next().unwrap_or((&[][..], 0));
+        let meta_len = u8::try_from(meta_bytes.len()).unwrap_or(u8::MAX);
         let mut meta = [0u8; 2];
         if !meta_bytes.is_empty() {
             meta[0] = meta_bytes[0];
@@ -259,7 +261,7 @@ pub fn parse_table_map(payload: &[u8]) -> Result<TableSchema, BinflowError> {
             false
         };
 
-        let charset_id = if raw_col_type.is_character_type() {
+        let charset_id = if real_col_type.is_character_type() {
             let cs = charset_iter
                 .next()
                 .ok_or_else(|| {
@@ -317,21 +319,120 @@ pub fn parse_table_map(payload: &[u8]) -> Result<TableSchema, BinflowError> {
     })
 }
 
-fn collect_column_metadata_bytes<'a>(
-    tme: &'a TableMapEvent<'a>,
+fn extract_table_map_metadata_slice(
+    payload: &[u8],
+    db_len: usize,
+    tbl_len: usize,
     col_count: usize,
-) -> Result<std::vec::IntoIter<(&'a [u8], u8)>, BinflowError> {
-    let mut out = Vec::with_capacity(col_count);
-    for i in 0..col_count {
-        let slice = tme.get_column_metadata(i).ok_or_else(|| {
+) -> Result<&[u8], BinflowError> {
+    // Post-header (table_id 6B + flags 2B) + 1B db_len + db + NUL + 1B tbl_len + tbl + NUL.
+    let offset = 8usize
+        .checked_add(1 + db_len + 1)
+        .and_then(|o| o.checked_add(1 + tbl_len + 1))
+        .ok_or_else(|| BinflowError::InvalidEvent("TABLE_MAP_EVENT offset overflow".into()))?;
+    let after_names = payload.get(offset..).ok_or_else(|| {
+        BinflowError::InvalidEvent("truncated TABLE_MAP_EVENT before column count".into())
+    })?;
+    let (_cols_u64, after_col_cnt) = decode_lenenc_u64(after_names)?;
+    let after_types = after_col_cnt.get(col_count..).ok_or_else(|| {
+        BinflowError::InvalidEvent("truncated TABLE_MAP_EVENT column types".into())
+    })?;
+    let (meta_block_len_u64, after_meta_len) = decode_lenenc_u64(after_types)?;
+    let meta_block_len = usize::try_from(meta_block_len_u64).map_err(|_| {
+        BinflowError::InvalidEvent("TABLE_MAP_EVENT metadata length overflow".into())
+    })?;
+    after_meta_len.get(..meta_block_len).ok_or_else(|| {
+        BinflowError::InvalidEvent("truncated TABLE_MAP_EVENT column metadata block".into())
+    })
+}
+
+fn take_column_metadata(
+    col_type: ColumnType,
+    rem: &[u8],
+    is_array: bool,
+    col_idx: usize,
+) -> Result<(&[u8], &[u8]), BinflowError> {
+    let take_exact = |n: usize| -> Result<(&[u8], &[u8]), BinflowError> {
+        rem.split_at_checked(n).ok_or_else(|| {
             BinflowError::UnsupportedEvent(format!(
-                "unable to parse column metadata at column index {i}"
+                "unable to parse column metadata at column index {col_idx}"
             ))
-        })?;
-        let len = u8::try_from(slice.len()).unwrap_or(u8::MAX);
-        out.push((slice, len));
+        })
+    };
+    match col_type {
+        ColumnType::MYSQL_TYPE_TINY_BLOB
+        | ColumnType::MYSQL_TYPE_BLOB
+        | ColumnType::MYSQL_TYPE_MEDIUM_BLOB
+        | ColumnType::MYSQL_TYPE_LONG_BLOB
+        | ColumnType::MYSQL_TYPE_DOUBLE
+        | ColumnType::MYSQL_TYPE_FLOAT
+        | ColumnType::MYSQL_TYPE_GEOMETRY
+        | ColumnType::MYSQL_TYPE_TIME2
+        | ColumnType::MYSQL_TYPE_DATETIME2
+        | ColumnType::MYSQL_TYPE_TIMESTAMP2
+        | ColumnType::MYSQL_TYPE_JSON
+        | ColumnType::MYSQL_TYPE_VECTOR => take_exact(1),
+        ColumnType::MYSQL_TYPE_VARCHAR => take_exact(if is_array { 3 } else { 2 }),
+        ColumnType::MYSQL_TYPE_NEWDECIMAL
+        | ColumnType::MYSQL_TYPE_SET
+        | ColumnType::MYSQL_TYPE_ENUM
+        | ColumnType::MYSQL_TYPE_STRING
+        | ColumnType::MYSQL_TYPE_BIT => take_exact(2),
+        ColumnType::MYSQL_TYPE_TYPED_ARRAY => {
+            let Some((&first, after_first)) = rem.split_first() else {
+                return Err(BinflowError::UnsupportedEvent(format!(
+                    "unable to parse column metadata at column index {col_idx}"
+                )));
+            };
+            let elem_ty = ColumnType::try_from(first).map_err(|_| {
+                BinflowError::UnsupportedEvent(format!(
+                    "unable to parse column metadata at column index {col_idx}"
+                ))
+            })?;
+            take_column_metadata(elem_ty, after_first, true, col_idx)
+        }
+        ColumnType::MYSQL_TYPE_DECIMAL
+        | ColumnType::MYSQL_TYPE_TINY
+        | ColumnType::MYSQL_TYPE_SHORT
+        | ColumnType::MYSQL_TYPE_LONG
+        | ColumnType::MYSQL_TYPE_NULL
+        | ColumnType::MYSQL_TYPE_TIMESTAMP
+        | ColumnType::MYSQL_TYPE_LONGLONG
+        | ColumnType::MYSQL_TYPE_INT24
+        | ColumnType::MYSQL_TYPE_DATE
+        | ColumnType::MYSQL_TYPE_TIME
+        | ColumnType::MYSQL_TYPE_DATETIME
+        | ColumnType::MYSQL_TYPE_YEAR
+        | ColumnType::MYSQL_TYPE_NEWDATE
+        | ColumnType::MYSQL_TYPE_UNKNOWN
+        | ColumnType::MYSQL_TYPE_VAR_STRING => Ok((&[], rem)),
     }
-    Ok(out.into_iter())
+}
+
+fn resolve_real_column_type(
+    raw_col_type: ColumnType,
+    meta_bytes: &[u8],
+) -> Result<ColumnType, String> {
+    match raw_col_type {
+        ColumnType::MYSQL_TYPE_DATE => Ok(ColumnType::MYSQL_TYPE_NEWDATE),
+        ColumnType::MYSQL_TYPE_STRING => {
+            let Some(&f1) = meta_bytes.first() else {
+                return Ok(ColumnType::MYSQL_TYPE_STRING);
+            };
+            let real_byte = if f1 != 0 {
+                f1 | 0x30
+            } else {
+                raw_col_type as u8
+            };
+            match real_byte {
+                247 => Ok(ColumnType::MYSQL_TYPE_ENUM),
+                248 => Ok(ColumnType::MYSQL_TYPE_SET),
+                254 => Ok(ColumnType::MYSQL_TYPE_STRING),
+                other => Err(format!("unexpected MYSQL_TYPE_STRING real type {other}")),
+            }
+        }
+        _ => Ok(raw_col_type),
+    }
 }
 
 fn compute_schema_id(
@@ -413,14 +514,14 @@ pub fn compile_table_action(
     let mut target_types = Vec::with_capacity(selected_indices.len());
     let mut target_nullables = Vec::with_capacity(selected_indices.len());
     let mut fields = Vec::with_capacity(selected_indices.len());
-    let mut cached_projected: Vec<Option<(SupportedColType, WireLayout)>> =
+    let mut cached_projected: Vec<Option<(usize, SupportedColType, WireLayout)>> =
         vec![None; schema.columns.len()];
 
     for (target_idx, &wire_idx) in selected_indices.iter().enumerate() {
         wire_to_target[wire_idx] = Some(target_idx);
         let col = &schema.columns[wire_idx];
         let (arrow_col, wire) = resolve_supported_column(schema, col)?;
-        cached_projected[wire_idx] = Some((arrow_col, wire));
+        cached_projected[wire_idx] = Some((target_idx, arrow_col, wire));
         target_types.push(arrow_col);
         target_nullables.push(col.nullable);
         fields.push(Field::new(&col.name, arrow_col.arrow_type(), col.nullable));
@@ -428,8 +529,7 @@ pub fn compile_table_action(
 
     let mut wire_ops = Vec::with_capacity(schema.columns.len());
     for (wire_idx, col) in schema.columns.iter().enumerate() {
-        if let Some(target_idx) = wire_to_target[wire_idx] {
-            let (arrow_col, wire) = cached_projected[wire_idx].expect("projected column resolved");
+        if let Some((target_idx, arrow_col, wire)) = cached_projected[wire_idx] {
             wire_ops.push(ColumnOp::Decode {
                 target_idx,
                 arrow_col,
@@ -825,7 +925,7 @@ impl RowImageBuilder {
         let nulls = self.nulls.finish();
         if arrays.is_empty() {
             Ok(StructArray::new_empty_fields(
-                nulls.as_ref().map_or(0, |n| n.len()),
+                nulls.as_ref().map_or(0, arrow_buffer::NullBuffer::len),
                 nulls,
             ))
         } else {
@@ -914,28 +1014,34 @@ pub fn decode_lenenc_u64(input: &[u8]) -> Result<(u64, &[u8]), BinflowError> {
             "unexpected EOF decoding length-encoded integer".into(),
         ));
     };
-    let take_arr = |n: usize, name: &str| -> Result<(&[u8], &[u8]), BinflowError> {
-        rest.split_at_checked(n).ok_or_else(|| {
-            BinflowError::InvalidEvent(format!(
-                "truncated {name} length-encoded integer: need {n} bytes, remaining {}",
-                rest.len()
-            ))
-        })
-    };
     match first {
         0..=0xfa => Ok((u64::from(first), rest)),
         0xfc => {
-            let (b, tail) = take_arr(2, "u16")?;
-            Ok((u64::from(u16::from_le_bytes([b[0], b[1]])), tail))
+            let Some((b, tail)) = rest.split_first_chunk::<2>() else {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "truncated u16 length-encoded integer: need 2 bytes, remaining {}",
+                    rest.len()
+                )));
+            };
+            Ok((u64::from(u16::from_le_bytes(*b)), tail))
         }
         0xfd => {
-            let (b, tail) = take_arr(3, "u24")?;
+            let Some((b, tail)) = rest.split_first_chunk::<3>() else {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "truncated u24 length-encoded integer: need 3 bytes, remaining {}",
+                    rest.len()
+                )));
+            };
             Ok((u64::from(u32::from_le_bytes([b[0], b[1], b[2], 0])), tail))
         }
         0xfe => {
-            let (b, tail) = take_arr(8, "u64")?;
-            let arr: [u8; 8] = b.try_into().expect("8-byte slice");
-            Ok((u64::from_le_bytes(arr), tail))
+            let Some((b, tail)) = rest.split_first_chunk::<8>() else {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "truncated u64 length-encoded integer: need 8 bytes, remaining {}",
+                    rest.len()
+                )));
+            };
+            Ok((u64::from_le_bytes(*b), tail))
         }
         other => Err(BinflowError::InvalidEvent(format!(
             "invalid length-encoded integer prefix 0x{other:02x}"
@@ -1264,6 +1370,11 @@ fn decode_cell(
         }
         (WireLayout::Blob { len_bytes }, TypedColumnBuilder::Binary(b)) => {
             let slice = take_blob_slice(cursor, len_bytes)?;
+            check_arrow_i32_byte_capacity(
+                b.values_slice().len(),
+                b.offsets_slice().len(),
+                slice.len(),
+            )?;
             b.append_value(slice);
         }
         (WireLayout::Blob { len_bytes }, TypedColumnBuilder::Utf8(b)) => {
@@ -1271,10 +1382,20 @@ fn decode_cell(
             let s = std::str::from_utf8(slice).map_err(|err| {
                 BinflowError::InvalidEvent(format!("invalid UTF-8 in text column: {err}"))
             })?;
+            check_arrow_i32_byte_capacity(
+                b.values_slice().len(),
+                b.offsets_slice().len(),
+                s.len(),
+            )?;
             b.append_value(s);
         }
         (WireLayout::VarBytes { len_is_two_bytes }, TypedColumnBuilder::Binary(b)) => {
             let slice = take_var_slice(cursor, len_is_two_bytes)?;
+            check_arrow_i32_byte_capacity(
+                b.values_slice().len(),
+                b.offsets_slice().len(),
+                slice.len(),
+            )?;
             b.append_value(slice);
         }
         (WireLayout::VarBytes { len_is_two_bytes }, TypedColumnBuilder::Utf8(b)) => {
@@ -1282,6 +1403,11 @@ fn decode_cell(
             let s = std::str::from_utf8(slice).map_err(|err| {
                 BinflowError::InvalidEvent(format!("invalid UTF-8 in utf8mb4 column: {err}"))
             })?;
+            check_arrow_i32_byte_capacity(
+                b.values_slice().len(),
+                b.offsets_slice().len(),
+                s.len(),
+            )?;
             b.append_value(s);
         }
         _ => {
@@ -1289,6 +1415,23 @@ fn decode_cell(
                 "internal decode plan builder/wire mismatch".into(),
             ));
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_arrow_i32_byte_capacity(
+    current_bytes: usize,
+    current_offsets: usize,
+    add_bytes: usize,
+) -> Result<(), BinflowError> {
+    if current_bytes
+        .checked_add(add_bytes)
+        .is_none_or(|n| n > MAX_ARROW_I32_BYTES)
+        || current_offsets > MAX_ARROW_I32_BYTES
+    {
+        return Err(BinflowError::BatchBudgetExceeded(format!(
+            "Arrow variable-length column buffer exceeds i32::MAX ({MAX_ARROW_I32_BYTES} bytes)"
+        )));
     }
     Ok(())
 }
@@ -1396,5 +1539,299 @@ impl<'a> RowCursor<'a> {
         slice
             .try_into()
             .map_err(|_| BinflowError::InvalidEvent("fixed array length mismatch".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::{
+        event::VerifiedEvent, position::Subscription, tracker::TransactionTracker, BatchPolicy,
+        BinlogHeader, BINLOG_HEADER_LEN,
+    };
+
+    fn push_test_lenenc(dst: &mut Vec<u8>, v: u64) {
+        if v < 251 {
+            dst.push(v as u8);
+        } else if v < 65536 {
+            dst.push(0xfc);
+            dst.extend_from_slice(&(v as u16).to_le_bytes());
+        } else {
+            dst.push(0xfd);
+            let b = (v as u32).to_le_bytes();
+            dst.extend_from_slice(&b[..3]);
+        }
+    }
+
+    fn build_tme_payload(
+        table_id: u64,
+        db: &str,
+        table: &str,
+        col_types: &[u8],
+        col_meta: &[u8],
+        col_names: &[&str],
+        opt_extra: &[u8],
+    ) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&table_id.to_le_bytes()[..6]);
+        p.extend_from_slice(&0u16.to_le_bytes());
+        p.push(db.len() as u8);
+        p.extend_from_slice(db.as_bytes());
+        p.push(0);
+        p.push(table.len() as u8);
+        p.extend_from_slice(table.as_bytes());
+        p.push(0);
+        push_test_lenenc(&mut p, col_types.len() as u64);
+        p.extend_from_slice(col_types);
+        push_test_lenenc(&mut p, col_meta.len() as u64);
+        p.extend_from_slice(col_meta);
+        p.extend(std::iter::repeat_n(0u8, col_types.len().div_ceil(8)));
+
+        // SIMPLE_PRIMARY_KEY (type=7): column 0
+        p.push(7);
+        push_test_lenenc(&mut p, 1);
+        p.push(0);
+
+        // COLUMN_NAME (type=4)
+        let mut cn = Vec::new();
+        for name in col_names {
+            push_test_lenenc(&mut cn, name.len() as u64);
+            cn.extend_from_slice(name.as_bytes());
+        }
+        p.push(4);
+        push_test_lenenc(&mut p, cn.len() as u64);
+        p.extend_from_slice(&cn);
+
+        p.extend_from_slice(opt_extra);
+        p
+    }
+
+    fn make_verified(ev_type: u8, end_pos: u32, payload: Vec<u8>) -> VerifiedEvent {
+        let event_size = (BINLOG_HEADER_LEN + payload.len() + 4) as u32;
+        VerifiedEvent {
+            start_position: u64::from(end_pos).saturating_sub(u64::from(event_size)),
+            header: BinlogHeader {
+                timestamp: 1_700_000_000,
+                event_type: ev_type,
+                server_id: 1,
+                event_size,
+                log_pos: end_pos,
+                flags: 0,
+            },
+            payload,
+        }
+    }
+
+    fn make_query_body(db: &str, sql: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&1u32.to_le_bytes());
+        body.extend_from_slice(&0u32.to_le_bytes());
+        body.push(db.len() as u8);
+        body.extend_from_slice(&0u16.to_le_bytes());
+        body.extend_from_slice(&0u16.to_le_bytes());
+        body.extend_from_slice(db.as_bytes());
+        body.push(0);
+        body.extend_from_slice(sql);
+        body
+    }
+
+    #[test]
+    fn h1_enum_set_do_not_consume_character_charset_metadata() {
+        // 1a. ENUM-only table uses ENUM_AND_SET_DEFAULT_CHARSET (10) without DEFAULT_CHARSET (2)
+        // and succeeds even when parsed for an unsubscribed table in TransactionTracker.
+        let mut opt_enum_only = vec![
+            1, 1, 0x00, // SIGNEDNESS (1 numeric col: id signed)
+            10, 1, 255, // ENUM_AND_SET_DEFAULT_CHARSET: default 255? -> encoded below
+        ];
+        opt_enum_only.clear();
+        opt_enum_only.extend_from_slice(&[1, 1, 0x00]);
+        let mut es_cs = Vec::new();
+        push_test_lenenc(&mut es_cs, 255);
+        opt_enum_only.push(10); // ENUM_AND_SET_DEFAULT_CHARSET
+        push_test_lenenc(&mut opt_enum_only, es_cs.len() as u64);
+        opt_enum_only.extend_from_slice(&es_cs);
+
+        let tmap_enum_only = build_tme_payload(
+            55,
+            "other",
+            "enum_only",
+            &[3, 254], // INT, MYSQL_TYPE_STRING
+            &[247, 1], // real=MYSQL_TYPE_ENUM (0xf7), pack_len=1
+            &["id", "status"],
+            &opt_enum_only,
+        );
+        let schema_enum = parse_table_map(&tmap_enum_only).unwrap();
+        assert_eq!(schema_enum.columns[1].col_type, ColumnType::MYSQL_TYPE_ENUM);
+        assert_eq!(schema_enum.columns[1].charset_id, None);
+
+        let sub = Subscription::new([("shop.orders", ColumnSelection::All)]).unwrap();
+        let mut tracker = TransactionTracker::new(
+            b"uuid-h1".to_vec(),
+            "ep-h1".into(),
+            sub,
+            BatchPolicy::default(),
+            "mysql-bin.000001".into(),
+        )
+        .unwrap();
+        tracker
+            .push_event(make_verified(
+                event_type::QUERY_EVENT,
+                100,
+                make_query_body("other", b"BEGIN"),
+            ))
+            .unwrap();
+        tracker
+            .push_event(make_verified(
+                event_type::TABLE_MAP_EVENT,
+                200,
+                tmap_enum_only,
+            ))
+            .unwrap();
+        let rows_enum = vec![55, 0, 0, 0, 0, 0, 1, 0, 2, 0, 2, 0x03, 0x00, 1, 0, 0, 0, 1];
+        tracker
+            .push_event(make_verified(
+                event_type::WRITE_ROWS_EVENT_V2,
+                250,
+                rows_enum,
+            ))
+            .unwrap();
+        tracker
+            .push_event(make_verified(
+                event_type::XID_EVENT,
+                290,
+                1u64.to_le_bytes().to_vec(),
+            ))
+            .unwrap();
+        tracker.finish_eof().unwrap();
+        let cs = tracker.pop_ready().expect("empty-progress tx emitted");
+        assert_eq!(cs.transactions.num_rows(), 1);
+        assert!(cs.batches.is_empty());
+
+        // 1b. SET + VARCHAR with COLUMN_CHARSET (3) having 1 entry (only for VARCHAR).
+        let mut opt_set_varchar = vec![1, 1, 0x00];
+        let mut col_cs = Vec::new();
+        push_test_lenenc(&mut col_cs, 255);
+        opt_set_varchar.push(3); // COLUMN_CHARSET
+        push_test_lenenc(&mut opt_set_varchar, col_cs.len() as u64);
+        opt_set_varchar.extend_from_slice(&col_cs);
+        let tmap_set_varchar = build_tme_payload(
+            56,
+            "shop",
+            "set_v",
+            &[3, 254, 15],
+            &[248, 1, 32, 0], // SET, VARCHAR(32)
+            &["id", "flags", "name"],
+            &opt_set_varchar,
+        );
+        let schema_sv = parse_table_map(&tmap_set_varchar).unwrap();
+        assert_eq!(schema_sv.columns[1].col_type, ColumnType::MYSQL_TYPE_SET);
+        assert_eq!(schema_sv.columns[1].charset_id, None);
+        assert_eq!(schema_sv.columns[2].charset_id, Some(255));
+
+        // 1c. ENUM + BLOB + VARCHAR with DEFAULT_CHARSET(default=255, non_default=[(0, 63)]):
+        // character-column index 0 is BLOB (63) and index 1 is VARCHAR (255), NOT ENUM.
+        let mut opt_mixed = vec![1, 1, 0x00];
+        let mut def_cs = Vec::new();
+        push_test_lenenc(&mut def_cs, 255);
+        push_test_lenenc(&mut def_cs, 0); // first character column (`b BLOB`)
+        push_test_lenenc(&mut def_cs, 63); // binary charset 63
+        opt_mixed.push(2); // DEFAULT_CHARSET
+        push_test_lenenc(&mut opt_mixed, def_cs.len() as u64);
+        opt_mixed.extend_from_slice(&def_cs);
+
+        let tmap_mixed = build_tme_payload(
+            57,
+            "shop",
+            "mixed",
+            &[3, 254, 252, 15], // id INT, e ENUM, b BLOB, v VARCHAR
+            &[247, 1, 2, 64, 0],
+            &["id", "e", "b", "v"],
+            &opt_mixed,
+        );
+        let schema_mixed = parse_table_map(&tmap_mixed).unwrap();
+        assert_eq!(
+            schema_mixed.columns[1].col_type,
+            ColumnType::MYSQL_TYPE_ENUM
+        );
+        assert_eq!(schema_mixed.columns[1].charset_id, None);
+        assert_eq!(
+            schema_mixed.columns[2].col_type,
+            ColumnType::MYSQL_TYPE_BLOB
+        );
+        assert_eq!(schema_mixed.columns[2].charset_id, Some(63));
+        assert_eq!(schema_mixed.columns[3].charset_id, Some(255));
+
+        let sub_mixed_other = Subscription::new([("shop.orders", ColumnSelection::All)]).unwrap();
+        assert!(matches!(
+            compile_table_action(&schema_mixed, &sub_mixed_other).unwrap(),
+            TableAction::Ignored
+        ));
+    }
+
+    #[test]
+    fn m1_parse_table_map_16000_columns_is_linear_time() {
+        const N_COLS: usize = 16_000;
+        let mut col_types = Vec::with_capacity(N_COLS);
+        let mut col_meta = Vec::with_capacity(N_COLS * 2);
+        let mut names = Vec::with_capacity(N_COLS);
+        for i in 0..N_COLS {
+            names.push(format!("c{i}"));
+            match i % 3 {
+                0 => {
+                    col_types.push(3); // MYSQL_TYPE_LONG (0B meta)
+                }
+                1 => {
+                    col_types.push(15); // MYSQL_TYPE_VARCHAR (2B meta)
+                    col_meta.extend_from_slice(&[64, 0]);
+                }
+                _ => {
+                    col_types.push(254); // MYSQL_TYPE_STRING (2B meta)
+                    col_meta.extend_from_slice(&[0xfe, 16]);
+                }
+            }
+        }
+        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let num_cnt = N_COLS.div_ceil(3);
+        let mut opt_extra = Vec::new();
+        opt_extra.push(1); // SIGNEDNESS
+        let sbmp_len = num_cnt.div_ceil(8);
+        push_test_lenenc(&mut opt_extra, sbmp_len as u64);
+        opt_extra.extend(std::iter::repeat_n(0u8, sbmp_len));
+        opt_extra.push(2); // DEFAULT_CHARSET
+        let mut def_cs = Vec::new();
+        push_test_lenenc(&mut def_cs, 255);
+        push_test_lenenc(&mut opt_extra, def_cs.len() as u64);
+        opt_extra.extend_from_slice(&def_cs);
+
+        let payload = build_tme_payload(
+            88, "shop", "wide_16k", &col_types, &col_meta, &name_refs, &opt_extra,
+        );
+        let t0 = Instant::now();
+        let schema = parse_table_map(&payload).unwrap();
+        let elapsed = t0.elapsed();
+        assert_eq!(schema.columns.len(), N_COLS);
+        assert!(
+            elapsed < std::time::Duration::from_millis(250),
+            "parse_table_map({N_COLS} cols) regressed to {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn m4_arrow_i32_byte_capacity_guard_prevents_overflow() {
+        assert!(check_arrow_i32_byte_capacity(MAX_ARROW_I32_BYTES - 4, 10, 4).is_ok());
+        assert!(matches!(
+            check_arrow_i32_byte_capacity(MAX_ARROW_I32_BYTES - 3, 10, 4),
+            Err(BinflowError::BatchBudgetExceeded(_))
+        ));
+        assert!(matches!(
+            check_arrow_i32_byte_capacity(0, MAX_ARROW_I32_BYTES + 1, 1),
+            Err(BinflowError::BatchBudgetExceeded(_))
+        ));
+        assert!(matches!(
+            check_arrow_i32_byte_capacity(usize::MAX, 1, 1),
+            Err(BinflowError::BatchBudgetExceeded(_))
+        ));
     }
 }

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from os import PathLike
 from pathlib import Path
-import uuid
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -12,18 +12,18 @@ import pyarrow.parquet as pq
 from ._fs import atomic_write_bytes, coerce_non_empty_path, fsync_dir, fsync_file, mkdir_p_and_fsync
 from ._sinks_reader import (
     ATTEMPTS_DIRNAME,
-    AttemptEntry,
     BATCHES_DIRNAME,
-    BatchManifestEntry,
     DDL_FILENAME,
-    DdlPayload,
     MANIFEST_FILENAME,
     MANIFEST_SCHEMA_VERSION,
-    ManifestDocument,
     SPANS_FILENAME,
     SPANS_SCHEMA,
     TRANSACTIONS_FILENAME,
     TRANSACTIONS_SCHEMA,
+    AttemptEntry,
+    BatchManifestEntry,
+    DdlPayload,
+    ManifestDocument,
     encode_base64,
     is_plain_int,
     load_manifest,

@@ -3,10 +3,9 @@ from __future__ import annotations
 import json
 import pathlib
 
-import pytest
-
-import oracle
 import binflow as bf
+import oracle
+import pytest
 from binflow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -83,7 +82,8 @@ def test_m2_oracle_unpack_multitable_ddl_rotate_and_rebatching(series: str) -> N
             assert database == exp["ddl"]["database"]
             assert sql.decode("utf-8") == exp["ddl"]["sql"]
         else:
-            assert isinstance(actual, tuple) and len(actual) == 2
+            assert isinstance(actual, tuple)
+            assert len(actual) == 2
             tx_key, rows = actual
             assert isinstance(tx_key, bytes)
             assert exp["kind"] == "transaction"
@@ -125,7 +125,8 @@ def test_m2_oracle_unpack_types_and_mutations(series: str) -> None:
     flat = _flatten_unpacked(css)
     assert len(flat) == len(expected_stream) == 6
     for entry, exp in zip(flat, expected_stream, strict=True):
-        assert isinstance(entry, tuple) and len(entry) == 2
+        assert isinstance(entry, tuple)
+        assert len(entry) == 2
         _tx_key, rows = entry
         assert len(rows) == len(exp["rows"])
         for (db, tbl, op, before, after), exp_r in zip(rows, exp["rows"], strict=True):

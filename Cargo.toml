@@ -20,6 +20,7 @@ arrow-pyarrow = "60.2"
 arrow-schema = "60.2"
 bytes = "1.10"
 crc32fast = "1.5"
+# Enable the pure-Rust backend for mysql_common, which pulls flate2 without backend features.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 mysql_common = { version = "0.37.3", default-features = false, features = ["binlog"] }
 proptest = "1.12"
@@ -32,3 +33,29 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", 
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
 url = "2"
 webpki-roots = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+checked_conversions = "warn"
+dbg_macro = "deny"
+exit = "deny"
+fallible_impl_from = "deny"
+implicit_clone = "warn"
+manual_let_else = "warn"
+mem_forget = "deny"
+mutex_atomic = "warn"
+needless_pass_by_value = "warn"
+rc_buffer = "deny"
+rc_mutex = "deny"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unnecessary_safety_comment = "deny"
+unnecessary_safety_doc = "deny"
+unnested_or_patterns = "warn"

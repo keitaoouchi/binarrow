@@ -12,20 +12,19 @@ from __future__ import annotations
 
 import argparse
 import base64
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import time
-from typing import Any
 import zlib
-
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_ROOT = REPO_ROOT / "tests" / "fixtures"
@@ -1056,6 +1055,7 @@ def exec_mysql(container: str, sql: str) -> str:
             "--batch",
         ],
         input=sql,
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -1126,6 +1126,7 @@ def wait_for_mysql(container: str, timeout_s: float = 120.0) -> None:
                 "SELECT 1",
             ],
             capture_output=True,
+            check=False,
             text=True,
         )
         if res.returncode == 0:
@@ -1149,7 +1150,7 @@ def parse_binlog_events_raw(path: Path) -> list[dict[str, Any]]:
     while pos < len(data):
         if pos + 19 > len(data):
             raise ValueError(f"{path.name}: truncated event header at offset {pos}")
-        ts, ev_type, server_id, ev_size, log_pos, flags = struct.unpack_from(
+        _ts, ev_type, server_id, ev_size, log_pos, flags = struct.unpack_from(
             "<IBIIIH", data, pos
         )
         if ev_size < 23 or pos + ev_size > len(data):
@@ -1223,16 +1224,11 @@ def extract_query_charset_id(status_vars: bytes) -> int | None:
             idx += 4
         elif code == Q_CHARSET_CODE:
             client_cs, _conn_cs, _srv_cs = struct.unpack_from("<HHH", status_vars, idx)
-            return client_cs
-        elif code == 5:  # Q_TIME_ZONE_CODE
+            return int(client_cs)
+        if code in (5, 6):  # Q_TIME_ZONE_CODE, Q_CATALOG_NZ_CODE
             n = status_vars[idx]
             idx += 1 + n
-        elif code == 6:  # Q_CATALOG_NZ_CODE
-            n = status_vars[idx]
-            idx += 1 + n
-        elif code == 7:  # Q_LC_TIME_NAMES_CODE
-            idx += 2
-        elif code == 8:  # Q_CHARSET_DATABASE_CODE
+        elif code in (7, 8, 18):  # Q_LC_TIME_NAMES_CODE, Q_CHARSET_DATABASE_CODE, Q_DEFAULT_COLLATION_FOR_UTF8MB4
             idx += 2
         elif code == 9:  # Q_TABLE_MAP_FOR_UPDATE_CODE
             idx += 8
@@ -1252,20 +1248,12 @@ def extract_query_charset_id(status_vars: bytes) -> int | None:
                     idx = nul + 1
         elif code == 13:  # Q_MICROSECONDS
             idx += 3
-        elif code == 14:  # Q_COMMIT_TS
+        elif code in (14, 15):  # Q_COMMIT_TS, Q_COMMIT_TS2
             idx += 0
-        elif code == 15:  # Q_COMMIT_TS2
-            idx += 0
-        elif code == 16:  # Q_EXPLICIT_DEFAULTS_FOR_TIMESTAMP
+        elif code in (16, 19, 20):  # Q_EXPLICIT_DEFAULTS_FOR_TIMESTAMP, Q_SQL_REQUIRE_PRIMARY_KEY, Q_DEFAULT_TABLE_ENCRYPTION
             idx += 1
         elif code == 17:  # Q_DDL_LOGGED_WITH_XID
             idx += 8
-        elif code == 18:  # Q_DEFAULT_COLLATION_FOR_UTF8MB4
-            idx += 2
-        elif code == 19:  # Q_SQL_REQUIRE_PRIMARY_KEY
-            idx += 1
-        elif code == 20:  # Q_DEFAULT_TABLE_ENCRYPTION
-            idx += 1
         else:
             return None
     return None
@@ -1324,9 +1312,11 @@ def verify_scenario_binary_features(
         ]
         observed_ddls: list[tuple[int, str | None, str]] = []
         for idx, evs in enumerate(events_by_idx):
-            for ev in evs:
-                if ev["event_type_code"] == EVENT_QUERY and ev["sql"] not in {"BEGIN", "COMMIT"}:
-                    observed_ddls.append((idx, ev["database"], ev["sql"]))
+            observed_ddls.extend(
+                (idx, ev["database"], ev["sql"])
+                for ev in evs
+                if ev["event_type_code"] == EVENT_QUERY and ev["sql"] not in {"BEGIN", "COMMIT"}
+            )
         if observed_ddls != expected_ddls:
             raise AssertionError(
                 f"{name}: DDL mismatch between binlog and expected.json:\n"
@@ -1357,9 +1347,8 @@ def verify_scenario_binary_features(
                 raise AssertionError(f"{name}: expected MINIMAL Write_rows bitmap '05', got {write_bitmaps}")
             if ("01", "04") not in update_bitmaps:
                 raise AssertionError(f"{name}: expected MINIMAL Update_rows ('01', '04'), got {update_bitmaps}")
-        elif name == "04c_unsupported_types":
-            if EVENT_PARTIAL_UPDATE_ROWS not in all_types:
-                raise AssertionError(f"{name}: missing PARTIAL_UPDATE_ROWS_EVENT (39) in {files}")
+        elif name == "04c_unsupported_types" and EVENT_PARTIAL_UPDATE_ROWS not in all_types:
+            raise AssertionError(f"{name}: missing PARTIAL_UPDATE_ROWS_EVENT (39) in {files}")
 
 
 def normalize_expected_value(val: Any) -> Any:
@@ -1632,17 +1621,17 @@ def generate_for_target(spec: TargetSpec) -> dict[str, Any]:
 
             show_events: list[dict[str, Any]] = []
             for fname in owned_files:
-                for ev in parse_tsv_rows(exec_mysql(container, f"SHOW BINLOG EVENTS IN '{fname}';")):
-                    show_events.append(
-                        {
-                            "log_name": ev["Log_name"],
-                            "pos": int(ev["Pos"]),
-                            "event_type": ev["Event_type"],
-                            "server_id": int(ev["Server_id"]),
-                            "end_log_pos": int(ev["End_log_pos"]),
-                            "info": ev["Info"],
-                        }
-                    )
+                show_events.extend(
+                    {
+                        "log_name": ev["Log_name"],
+                        "pos": int(ev["Pos"]),
+                        "event_type": ev["Event_type"],
+                        "server_id": int(ev["Server_id"]),
+                        "end_log_pos": int(ev["End_log_pos"]),
+                        "info": ev["Info"],
+                    }
+                    for ev in parse_tsv_rows(exec_mysql(container, f"SHOW BINLOG EVENTS IN '{fname}';"))
+                )
 
             scenario_meta[name] = {
                 "sql_file": f"sql/{name}.sql",
@@ -1661,7 +1650,7 @@ def generate_for_target(spec: TargetSpec) -> dict[str, Any]:
         table_counts = verify_live_db_state(container, scenarios)
 
         # Record SHOW BINARY LOGS and copy raw binlog files out.
-        binary_logs = [
+        binary_logs: list[dict[str, Any]] = [
             {
                 "log_name": r["Log_name"],
                 "file_size": int(r["File_size"]),
@@ -1702,12 +1691,12 @@ def generate_for_target(spec: TargetSpec) -> dict[str, Any]:
         verify_scenario_binary_features(scenarios, parsed_by_file, scenario_files)
 
         # Attach raw parsed positions/flags to scenario metadata.
-        for name, meta in scenario_meta.items():
+        for meta in scenario_meta.values():
             meta["raw_events"] = {
                 fname: parsed_by_file[fname] for fname in meta["binlog_files"]
             }
 
-        metadata = {
+        metadata: dict[str, Any] = {
             "schema_version": 1,
             "image": spec.image,
             "mysql_series": spec.mysql_series,

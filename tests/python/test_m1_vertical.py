@@ -5,11 +5,10 @@ import json
 import pathlib
 import tempfile
 
+import binflow as bf
+import oracle
 import pyarrow as pa
 import pytest
-
-import oracle
-import binflow as bf
 from binflow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -63,13 +62,18 @@ def test_m1_vertical_slice_oracle_zero_copy_and_gc_lifetime(series: str) -> None
     # 2. Verify zero-copy Arrow C Data Interface buffer sharing with Rust addresses.
     batch_data = cs.batches[0].data
     after_struct = batch_data.column("after")
+    assert isinstance(after_struct, pa.StructArray)
     rust_after_addrs = set(rust_addrs[0][2])
 
     # Inspect child buffers: id (0), payload (1), status (2).
-    id_buf_addr = after_struct.field(0).buffers()[1].address
-    payload_offsets_addr = after_struct.field(1).buffers()[1].address
-    payload_data_addr = after_struct.field(1).buffers()[2].address
-    status_buf_addr = after_struct.field(2).buffers()[1].address
+    def _addr(buf: pa.Buffer | None) -> int:
+        assert buf is not None
+        return buf.address
+
+    id_buf_addr = _addr(after_struct.field(0).buffers()[1])
+    payload_offsets_addr = _addr(after_struct.field(1).buffers()[1])
+    payload_data_addr = _addr(after_struct.field(1).buffers()[2])
+    status_buf_addr = _addr(after_struct.field(2).buffers()[1])
 
     assert id_buf_addr in rust_after_addrs
     assert payload_offsets_addr in rust_after_addrs

@@ -553,7 +553,7 @@ fn b09_tracker_error_atomicity_and_boundary_guards() {
             &rows_sub,
         ))
         .unwrap();
-    tracker
+    let err = tracker
         .push_event(build_verified_event(
             event_type::WRITE_ROWS_EVENT_V2,
             1_700_000_000,
@@ -562,8 +562,7 @@ fn b09_tracker_error_atomicity_and_boundary_guards() {
             0,
             &rows_bad_col,
         ))
-        .unwrap();
-    let err = tracker.push_event(build_xid_event(2, 480)).unwrap_err();
+        .unwrap_err();
     assert!(matches!(err, BinflowError::SchemaMismatch(_)));
     assert_eq!(tracker.committed_tx_count(), 0);
     assert!(!tracker.in_transaction());
@@ -590,4 +589,105 @@ fn b09_tracker_error_atomicity_and_boundary_guards() {
         .unwrap_err();
     assert!(matches!(err_gtid, BinflowError::InvalidEvent(_)));
     assert!(!tracker.in_transaction());
+}
+
+#[test]
+fn b09_rejects_minimal_row_image_on_ignored_table_and_atomic_bad_ddl() {
+    let (_, tmap_items) = harvest_first_table_map("mysql80", "mysql-bin.000002", "items_basic");
+    let tmap_sub = patch_table_id(&tmap_items, 88);
+    let rows_sub = build_items_basic_write_rows(88, 2, 1, b"ok", 10);
+
+    // M-3: unsubscribed table with MINIMAL row-image bitmap must still fail with UnsupportedEvent.
+    let sub_other = Subscription::new([("shop.orders", ColumnSelection::All)]).unwrap();
+    let mut t_min = TransactionTracker::new(
+        FIXTURE_UUID.to_vec(),
+        "ep-m3".into(),
+        sub_other,
+        BatchPolicy::default(),
+        "mysql-bin.000001".into(),
+    )
+    .unwrap();
+    t_min
+        .push_event(build_query_event("shop", "BEGIN", 100, 8))
+        .unwrap();
+    t_min
+        .push_event(build_verified_event(
+            event_type::TABLE_MAP_EVENT,
+            1_700_000_000,
+            1,
+            200,
+            0,
+            &tmap_sub,
+        ))
+        .unwrap();
+    let mut rows_minimal = build_items_basic_write_rows(88, 2, 1, b"ok", 10);
+    rows_minimal[11] = 0x05; // MINIMAL after_image bitmap (cols 0 and 2 present; col 1 omitted)
+    let min_err = t_min
+        .push_event(build_verified_event(
+            event_type::WRITE_ROWS_EVENT_V2,
+            1_700_000_000,
+            1,
+            260,
+            0,
+            &rows_minimal,
+        ))
+        .unwrap_err();
+    assert!(
+        matches!(min_err, BinflowError::UnsupportedEvent(_)),
+        "expected UnsupportedEvent for ignored MINIMAL row image, got {min_err:?}"
+    );
+
+    // L-2: failed DDL QUERY_EVENT (end_position < 4) must NOT leak buffered data into ready_queue.
+    let sub_items = Subscription::new([("shop.items_basic", ColumnSelection::All)]).unwrap();
+    let mut t_ddl = TransactionTracker::new(
+        FIXTURE_UUID.to_vec(),
+        "ep-l2".into(),
+        sub_items,
+        BatchPolicy {
+            target_transactions: 10,
+            ..BatchPolicy::default()
+        },
+        "mysql-bin.000001".into(),
+    )
+    .unwrap();
+    t_ddl
+        .push_event(build_query_event("shop", "BEGIN", 100, 8))
+        .unwrap();
+    t_ddl
+        .push_event(build_verified_event(
+            event_type::TABLE_MAP_EVENT,
+            1_700_000_000,
+            1,
+            200,
+            0,
+            &tmap_sub,
+        ))
+        .unwrap();
+    t_ddl
+        .push_event(build_verified_event(
+            event_type::WRITE_ROWS_EVENT_V2,
+            1_700_000_000,
+            1,
+            260,
+            0,
+            &rows_sub,
+        ))
+        .unwrap();
+    t_ddl.push_event(build_xid_event(1, 300)).unwrap();
+    assert_eq!(t_ddl.committed_tx_count(), 1);
+
+    let ddl_err = t_ddl
+        .push_event(build_query_event(
+            "shop",
+            "ALTER TABLE shop.items_basic COMMENT = 'x'",
+            2,
+            0,
+        ))
+        .unwrap_err();
+    assert!(
+        matches!(ddl_err, BinflowError::InvalidEvent(_)),
+        "{ddl_err:?}"
+    );
+    assert!(t_ddl.pop_ready().is_none());
+    assert_eq!(t_ddl.committed_tx_count(), 0);
 }

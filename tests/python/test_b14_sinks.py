@@ -5,14 +5,13 @@ import glob
 import json
 import os
 import pathlib
-from typing import Any
+from typing import Any, cast
 
+import oracle
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-
-import oracle
-from binflow import _native
+from binflow import DDL, ChangeSet, TableBatch, _native, _types
 from binflow._sinks_reader import (
     LogicalDDL,
     LogicalRow,
@@ -21,7 +20,6 @@ from binflow._sinks_reader import (
     read_manifest_history,
     reconstruct_logical_stream,
 )
-from binflow._types import DDL, ChangeSet, TableBatch
 from binflow.sinks import ParquetSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -212,7 +210,7 @@ def _build_ddl_changeset(*, database: str | None = "shop", end_position: int = 4
     )
 
 
-def _assert_changeset_equivalent(actual: ChangeSet, expected: ChangeSet) -> None:
+def _assert_changeset_equivalent(actual: Any, expected: Any) -> None:
     assert actual.next_checkpoint == expected.next_checkpoint
     assert actual.ddl == expected.ddl
     assert actual.transactions.schema.equals(expected.transactions.schema, check_metadata=True)
@@ -289,16 +287,20 @@ def test_multitable_empty_progress_ddl_and_resume_sequence(tmp_path: pathlib.Pat
 
     history = read_manifest_history(sink_dir)
     assert [h["seq"] for h in history] == [1, 2, 3, 4]
-    assert history[1]["batches"] == []
-    assert history[1]["transaction_count"] == 1
-    assert history[1]["span_count"] == 0
-    assert (sink_dir / history[1]["transactions_path"]).is_file()
-    assert (sink_dir / history[1]["spans_path"]).is_file()
-    assert not (sink_dir / history[1]["dir"] / "batches").exists()
+    empty_entry = history[1]
+    assert empty_entry["kind"] == "data"
+    assert empty_entry["batches"] == []
+    assert empty_entry["transaction_count"] == 1
+    assert empty_entry["span_count"] == 0
+    assert (sink_dir / empty_entry["transactions_path"]).is_file()
+    assert (sink_dir / empty_entry["spans_path"]).is_file()
+    assert not (sink_dir / empty_entry["dir"] / "batches").exists()
 
     assert cs_ddl_db.ddl is not None
     assert cs_ddl_none.ddl is not None
-    ddl_json = json.loads((sink_dir / history[2]["ddl_path"]).read_text(encoding="utf-8"))
+    ddl_entry = history[2]
+    assert ddl_entry["kind"] == "ddl"
+    ddl_json = json.loads((sink_dir / ddl_entry["ddl_path"]).read_text(encoding="utf-8"))
     assert ddl_json == {
         "database": "shop",
         "sql_base64": base64.b64encode(cs_ddl_db.ddl.sql).decode("ascii"),
@@ -438,7 +440,13 @@ def test_duplicate_delivery_and_rebatching_deduplicates_by_tx_key_and_ordinal(
     cs1_rebatched = ChangeSet(
         batches=(
             TableBatch("shop", "orders", b"\x11" * 32, ("id",), _make_record_batch(orders_rows[:1], orders_schema)),
-            TableBatch("shop", "order_items", b"\x22" * 32, ("order_id", "line_no"), _make_record_batch(items_rows, items_schema)),
+            TableBatch(
+                "shop",
+                "order_items",
+                b"\x22" * 32,
+                ("order_id", "line_no"),
+                _make_record_batch(items_rows, items_schema),
+            ),
             TableBatch("shop", "orders", b"\x11" * 32, ("id",), _make_record_batch(orders_rows[1:], orders_schema)),
         ),
         transactions=cs1.transactions,
@@ -469,7 +477,10 @@ def test_duplicate_delivery_and_rebatching_deduplicates_by_tx_key_and_ordinal(
     assert len(raw_history) == 7
 
     dedup_stream = reconstruct_logical_stream(sink_dir, deduplicate=True)
-    expected_single = expand_logical_stream([cs1, cs_empty, cs_ddl], deduplicate=True)
+    expected_single = expand_logical_stream(
+        cast(list[_types.ChangeSet], [cs1, cs_empty, cs_ddl]),
+        deduplicate=True,
+    )
     assert dedup_stream == expected_single
 
     undup_stream = reconstruct_logical_stream(sink_dir, deduplicate=False)
@@ -549,9 +560,9 @@ def test_fsync_ordering_and_corrupt_manifest_validation(
     bad_dir = tmp_path / "corrupt-manifest"
     bad_dir.mkdir()
     (bad_dir / "manifest.json").write_text("{corrupt", encoding="utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(json.JSONDecodeError):
         ParquetSink(bad_dir)
-    with pytest.raises(ValueError):
+    with pytest.raises(json.JSONDecodeError):
         read_manifest_history(bad_dir)
 
 
@@ -581,8 +592,31 @@ def test_str_directory_and_keyless_table_roundtrip(tmp_path: pathlib.Path) -> No
     sink.write(cs_keyless)
 
     history = read_manifest_history(str(sink_dir))
-    assert history[0]["batches"][0]["primary_key"] == []
+    first_entry = history[0]
+    assert first_entry["kind"] == "data"
+    assert first_entry["batches"][0]["primary_key"] == []
     reconstructed = iter_committed_changesets(str(sink_dir))
     assert len(reconstructed) == 1
     _assert_changeset_equivalent(reconstructed[0], cs_keyless)
+
+
+def test_mkdir_p_and_fsync_syncs_every_created_directory_level(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import binflow._fs as fs_mod
+
+    synced: list[pathlib.Path] = []
+    monkeypatch.setattr(fs_mod, "fsync_dir", lambda path: synced.append(pathlib.Path(path)))
+
+    target = tmp_path / "a" / "b" / "attempts"
+    fs_mod.mkdir_p_and_fsync(target)
+
+    assert target.is_dir()
+    assert synced == [
+        tmp_path,
+        tmp_path / "a",
+        tmp_path / "a" / "b",
+        tmp_path / "a" / "b" / "attempts",
+    ]
 

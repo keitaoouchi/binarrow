@@ -37,7 +37,8 @@ fn t01_assembles_committed_changeset_and_verifies_token_v1() {
             log_epoch.clone(),
             sub.clone(),
             "mysql-bin.000002".into(),
-        );
+        )
+        .unwrap();
 
         while let Some(ev) = reader.next_event().unwrap() {
             assembler.push_event(ev).unwrap();
@@ -102,7 +103,8 @@ fn r01_missing_xid_discards_uncommitted_rows_without_leaking() {
         "epoch-1".into(),
         sub,
         "mysql-bin.000002".into(),
-    );
+    )
+    .unwrap();
 
     while let Some(ev) = reader.next_event().unwrap() {
         assert_ne!(ev.header.event_type, event_type::XID_EVENT);

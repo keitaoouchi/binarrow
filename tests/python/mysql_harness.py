@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 import os
 import pathlib
 import resource
@@ -10,15 +9,14 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from types import TracebackType
-from typing import Any, TypeVar
+from typing import Any
 
 import binflow as bf
 from binflow._sinks_reader import LogicalDDL, LogicalRecord
 from binflow.checkpoint import FileStore, SQLiteStore
 from binflow.sinks import ParquetSink
-
-TState = TypeVar("TState")
 
 LIVE_MYSQL_IMAGES: tuple[str, ...] = (
     (os.environ["BINFLOW_MYSQL_IMAGE"],)
@@ -106,7 +104,7 @@ class DockerMySQL:
         self.ca_pem, self.wrong_ca_pem = _generate_tls_certs(cert_dir)
 
     def __enter__(self) -> DockerMySQL:
-        subprocess.run(["docker", "rm", "-f", self.container_name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", self.container_name], check=False, capture_output=True)
         subprocess.run(
             [
                 "docker", "run", "-d", "--rm",
@@ -159,7 +157,7 @@ class DockerMySQL:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        subprocess.run(["docker", "rm", "-f", self.container_name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", self.container_name], check=False, capture_output=True)
         self._tmpdir.cleanup()
 
     def _wait_ready(self) -> None:
@@ -170,6 +168,7 @@ class DockerMySQL:
                     "docker", "exec", self.container_name,
                     "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_pw_init", "--silent",
                 ],
+                check=False,
                 capture_output=True,
             )
             if res.returncode == 0:
@@ -179,6 +178,7 @@ class DockerMySQL:
                         "docker", "exec", self.container_name,
                         "mysql", "-h", "127.0.0.1", "-uroot", "-proot_pw_init", "-e", "SELECT 1;",
                     ],
+                    check=False,
                     capture_output=True,
                 )
                 if check.returncode == 0:
@@ -197,6 +197,7 @@ class DockerMySQL:
                 "-h", "127.0.0.1", "-uroot", "-proot_pw_init",
             ],
             input=sql.encode("utf-8"),
+            check=False,
             capture_output=True,
         )
         if res.returncode != 0:
@@ -274,7 +275,7 @@ def run_pipeline_until_marker(
     pipe.run()
 
 
-def apply_logical_rows_to_state(
+def apply_logical_rows_to_state[TState](
     records: list[LogicalRecord],
     table: str,
     state: dict[int, TState],

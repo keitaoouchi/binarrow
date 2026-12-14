@@ -6,13 +6,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 from typing import Any
 
-import pytest
-
-import oracle
 import binflow as bf
+import oracle
+import pytest
 from binflow._sinks_reader import (
     LogicalDDL,
     LogicalRecord,
@@ -22,8 +20,8 @@ from binflow._sinks_reader import (
 from binflow.checkpoint import FileStore, SQLiteStore
 from binflow.sinks import ParquetSink
 from mysql_harness import (
-    DockerMySQL,
     LIVE_MYSQL_IMAGES,
+    DockerMySQL,
     collect_stream_until_marker,
     run_pipeline_until_marker,
 )
@@ -176,7 +174,8 @@ def _run_manual_sqlite_repo(
                                 )
                             )
                             conn.execute(
-                                "INSERT OR IGNORE INTO ledger (sub_id, tx_key, ordinal, payload_json) VALUES (?, ?, ?, ?)",
+                                "INSERT OR IGNORE INTO ledger (sub_id, tx_key, ordinal, payload_json) "
+                                "VALUES (?, ?, ?, ?)",
                                 (
                                     "main",
                                     tx_key,
@@ -310,6 +309,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
                 }
                 res_crash = subprocess.run(
                     [sys.executable, str(CRASH_WORKER), json.dumps(crash_cfg)],
+                    check=False,
                     capture_output=True,
                 )
                 assert res_crash.returncode == 77, (
@@ -331,6 +331,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
                 )
                 res_resume = subprocess.run(
                     [sys.executable, str(CRASH_WORKER), json.dumps(resume_cfg)],
+                    check=False,
                     capture_output=True,
                 )
                 assert res_resume.returncode == 0, (

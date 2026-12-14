@@ -1,14 +1,23 @@
 //! Full binlog transaction/DDL/ROTATE state machine with pre-allocation memory budget.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, HashSet, VecDeque},
+    sync::Arc,
+};
 
 use crate::{
-    budget::{check_builder_budget, estimate_parsed_tx_arrow_bytes, BatchPolicy, PreparedRowsOp},
+    budget::{
+        accumulate_rows_event_arrow_bytes, check_builder_budget, BatchPolicy,
+        TX_FIXED_OVERHEAD_BYTES,
+    },
     changeset::{
         build_ddl_changeset, parse_query_event, parse_rotate_event, BatchAccumulator,
         CoreChangeSet, CoreDdl,
     },
-    decode::{compile_table_action, parse_rows_event, parse_table_map, TableAction},
+    decode::{
+        compile_table_action, measure_rows_event_prealloc, parse_rows_event, parse_table_map,
+        verify_full_row_images, DecodePlan, TableAction,
+    },
     error::BinflowError,
     event::{event_type, VerifiedEvent},
     position::{
@@ -16,6 +25,32 @@ use crate::{
         BINLOG_START_POSITION,
     },
 };
+
+struct StagedRowsEvent {
+    event_type: u8,
+    payload: Vec<u8>,
+    plan: Arc<DecodePlan>,
+}
+
+struct StagedTx {
+    actions: BTreeMap<u64, TableAction>,
+    ops: Vec<StagedRowsEvent>,
+    estimated_arrow_bytes: usize,
+    raw_payload_bytes: usize,
+    seen_new_batches: HashSet<(String, String, Vec<u8>)>,
+}
+
+impl StagedTx {
+    fn new() -> Self {
+        Self {
+            actions: BTreeMap::new(),
+            ops: Vec::new(),
+            estimated_arrow_bytes: TX_FIXED_OVERHEAD_BYTES,
+            raw_payload_bytes: 0,
+            seen_new_batches: HashSet::new(),
+        }
+    }
+}
 
 /// Full binlog stream state machine handling transactions, standalone DDLs, `table_id` reuse,
 /// `ROLLBACK`, empty-progress commits, `ROTATE`, and pre-allocation `BatchPolicy` budgets.
@@ -28,7 +63,7 @@ pub struct TransactionTracker {
     allow_ddl: bool,
     current_filename: String,
     table_actions: BTreeMap<u64, TableAction>,
-    active_tx: Option<Vec<VerifiedEvent>>,
+    active_tx: Option<StagedTx>,
     acc: BatchAccumulator,
     ready_queue: VecDeque<CoreChangeSet>,
 }
@@ -139,20 +174,22 @@ impl TransactionTracker {
                 Ok(())
             }
             event_type::ROTATE_EVENT => self.handle_rotate_event(&ev),
-            event_type::QUERY_EVENT => self.handle_query_event(ev),
-            event_type::TABLE_MAP_EVENT
-            | event_type::WRITE_ROWS_EVENT_V2
-            | event_type::UPDATE_ROWS_EVENT_V2
-            | event_type::DELETE_ROWS_EVENT_V2 => {
-                let buf = self.active_tx.as_mut().ok_or_else(|| {
+            event_type::QUERY_EVENT => self.handle_query_event(&ev),
+            event_type::TABLE_MAP_EVENT => {
+                let staged = self.active_tx.as_mut().ok_or_else(|| {
                     BinflowError::InvalidEvent(format!(
                         "event type {} encountered outside active BEGIN..XID transaction",
                         ev.header.event_type
                     ))
                 })?;
-                buf.push(ev);
+                let schema = parse_table_map(&ev.payload)?;
+                let action = compile_table_action(&schema, &self.subscription)?;
+                staged.actions.insert(schema.table_id, action);
                 Ok(())
             }
+            event_type::WRITE_ROWS_EVENT_V2
+            | event_type::UPDATE_ROWS_EVENT_V2
+            | event_type::DELETE_ROWS_EVENT_V2 => self.stage_rows_event(ev),
             event_type::PARTIAL_UPDATE_ROWS_EVENT => Err(BinflowError::UnsupportedEvent(
                 "PARTIAL_UPDATE_ROWS_EVENT (type 39) is unsupported in v0.1".into(),
             )),
@@ -195,13 +232,72 @@ impl TransactionTracker {
             )));
         }
         if next_file != self.current_filename {
+            if next_pos != BINLOG_START_POSITION {
+                return Err(BinflowError::InvalidEvent(format!(
+                    "ROTATE_EVENT switching to {next_file} must start at position {BINLOG_START_POSITION}, got {next_pos}"
+                )));
+            }
             self.current_filename = next_file;
             self.table_actions.clear();
         }
         Ok(())
     }
 
-    fn handle_query_event(&mut self, ev: VerifiedEvent) -> Result<(), BinflowError> {
+    fn stage_rows_event(&mut self, ev: VerifiedEvent) -> Result<(), BinflowError> {
+        let Some(staged) = self.active_tx.as_mut() else {
+            return Err(BinflowError::InvalidEvent(format!(
+                "event type {} encountered outside active BEGIN..XID transaction",
+                ev.header.event_type
+            )));
+        };
+
+        let rows_ev = parse_rows_event(ev.header.event_type, &ev.payload)?;
+
+        let action = staged
+            .actions
+            .get(&rows_ev.table_id)
+            .or_else(|| self.table_actions.get(&rows_ev.table_id))
+            .ok_or_else(|| {
+                BinflowError::InvalidEvent(format!(
+                    "RowsEvent references unknown table_id {}",
+                    rows_ev.table_id
+                ))
+            })?;
+
+        let TableAction::Decode(plan) = action else {
+            verify_full_row_images(&rows_ev)?;
+            return Ok(());
+        };
+        let plan = Arc::clone(plan);
+
+        let (row_count, var_payload_bytes) = measure_rows_event_prealloc(&rows_ev, &plan)?;
+        accumulate_rows_event_arrow_bytes(
+            &mut staged.estimated_arrow_bytes,
+            &mut staged.seen_new_batches,
+            &plan,
+            row_count,
+            var_payload_bytes,
+            |db, tbl, schema_id| self.acc.contains_batch(db, tbl, schema_id),
+        );
+        staged.raw_payload_bytes = staged.raw_payload_bytes.saturating_add(ev.payload.len());
+
+        let bounded_bytes = staged.estimated_arrow_bytes.max(staged.raw_payload_bytes);
+        check_builder_budget(
+            &self.policy,
+            self.acc.committed_tx_count(),
+            self.acc.tracked_bytes(),
+            bounded_bytes,
+        )?;
+
+        staged.ops.push(StagedRowsEvent {
+            event_type: ev.header.event_type,
+            payload: ev.payload,
+            plan,
+        });
+        Ok(())
+    }
+
+    fn handle_query_event(&mut self, ev: &VerifiedEvent) -> Result<(), BinflowError> {
         let q = parse_query_event(&ev.payload)?;
         let trimmed_bytes = trim_ascii_whitespace(&q.sql);
 
@@ -211,7 +307,7 @@ impl TransactionTracker {
                     "nested BEGIN encountered without XID".into(),
                 ));
             }
-            self.active_tx = Some(Vec::new());
+            self.active_tx = Some(StagedTx::new());
             return Ok(());
         }
 
@@ -235,20 +331,19 @@ impl TransactionTracker {
             )));
         }
 
-        // Flush any preceding committed data ChangeSet before delivering DDL alone.
-        if let Some(data_cs) = self.flush()? {
-            self.ready_queue.push_back(data_cs);
+        let end_position = ev.end_position();
+        if end_position < BINLOG_START_POSITION {
+            return Err(BinflowError::InvalidEvent(format!(
+                "DDL QUERY_EVENT has invalid end_position {end_position} (< {BINLOG_START_POSITION})"
+            )));
         }
-
-        // Clear TableMap cache across DDL boundary.
-        self.table_actions.clear();
 
         let ddl = CoreDdl {
             database: q.database,
             sql: q.sql,
             charset_id: q.charset_id,
             filename: self.current_filename.clone(),
-            end_position: ev.end_position(),
+            end_position,
         };
         let ddl_cs = build_ddl_changeset(
             ddl,
@@ -256,15 +351,19 @@ impl TransactionTracker {
             &self.log_epoch,
             &self.subscription_hash,
         )?;
+
+        // Flush any preceding committed data ChangeSet before delivering DDL alone.
+        if let Some(data_cs) = self.flush()? {
+            self.ready_queue.push_back(data_cs);
+        }
+
+        // Clear TableMap cache across DDL boundary only after DDL validation succeeds.
+        self.table_actions.clear();
         self.ready_queue.push_back(ddl_cs);
         Ok(())
     }
 
-    fn commit_staged_tx(
-        &mut self,
-        staged: Vec<VerifiedEvent>,
-        xid_end_pos: u64,
-    ) -> Result<(), BinflowError> {
+    fn commit_staged_tx(&mut self, staged: StagedTx, xid_end_pos: u64) -> Result<(), BinflowError> {
         let tx_key = PhysicalPosition::new(
             self.source_uuid.clone(),
             self.log_epoch.clone(),
@@ -274,69 +373,34 @@ impl TransactionTracker {
         .tx_key();
         let added_meta_bytes = tx_key.len() + 16;
 
-        // Pass 1 (pure / non-mutating): sequentially compile TableMaps & parse RowsEvents once,
-        // preserving intra-tx event order so a later TableMap cannot hide an earlier RowsEvent.
-        let mut staged_actions: BTreeMap<u64, TableAction> = BTreeMap::new();
-        let mut prepared_ops: Vec<PreparedRowsOp<'_>> = Vec::new();
-        for ev in &staged {
-            match ev.header.event_type {
-                event_type::TABLE_MAP_EVENT => {
-                    let schema = parse_table_map(&ev.payload)?;
-                    let action = compile_table_action(&schema, &self.subscription)?;
-                    staged_actions.insert(schema.table_id, action);
-                }
-                event_type::WRITE_ROWS_EVENT_V2
-                | event_type::UPDATE_ROWS_EVENT_V2
-                | event_type::DELETE_ROWS_EVENT_V2 => {
-                    let rows_ev = parse_rows_event(ev.header.event_type, &ev.payload)?;
-                    let action = staged_actions
-                        .get(&rows_ev.table_id)
-                        .or_else(|| self.table_actions.get(&rows_ev.table_id))
-                        .ok_or_else(|| {
-                            BinflowError::InvalidEvent(format!(
-                                "RowsEvent references unknown table_id {}",
-                                rows_ev.table_id
-                            ))
-                        })?
-                        .clone();
-                    prepared_ops.push(PreparedRowsOp {
-                        rows_ev,
-                        action,
-                        measured: None,
-                    });
-                }
-                _ => {}
-            }
-        }
-
-        // Measure exact O(rows) pre-allocation Arrow bytes BEFORE touching any builders.
-        let incoming_est =
-            estimate_parsed_tx_arrow_bytes(&mut prepared_ops, |db, tbl, schema_id| {
-                self.acc.contains_batch(db, tbl, schema_id)
-            })?;
-
+        let bounded_bytes = staged.estimated_arrow_bytes.max(staged.raw_payload_bytes);
         check_builder_budget(
             &self.policy,
             self.acc.committed_tx_count(),
             self.acc.tracked_bytes(),
-            incoming_est,
+            bounded_bytes,
         )?;
 
-        // Pass 2 (atomic decode via push_event reset guard on any error).
+        let committed_tx_count = self.acc.committed_tx_count();
         let (tx_index, first_span) = self.acc.next_tx_coords()?;
         let mut added_bytes = added_meta_bytes;
-        for op in &prepared_ops {
-            let TableAction::Decode(plan) = &op.action else {
-                continue;
-            };
-            let (_expected_rows, _) = op.measured.expect("measured in Pass 1");
-            let (_appended, delta_bytes) =
-                self.acc
-                    .append_decoded_rows(&op.rows_ev, plan, first_span, tx_index)?;
-            added_bytes = added_bytes.saturating_add(delta_bytes);
+        for op in staged.ops {
+            let rows_ev = parse_rows_event(op.event_type, &op.payload)?;
+            match self
+                .acc
+                .append_decoded_rows(&rows_ev, &op.plan, first_span, tx_index)
+            {
+                Ok((_appended, delta_bytes)) => {
+                    added_bytes = added_bytes.saturating_add(delta_bytes);
+                }
+                Err(BinflowError::BatchBudgetExceeded(msg)) if committed_tx_count == 0 => {
+                    return Err(BinflowError::TransactionTooLarge(msg));
+                }
+                Err(err) => return Err(err),
+            }
         }
 
-        for (tid, action) in staged_actions {
+        for (tid, action) in staged.actions {
             self.table_actions.insert(tid, action);
         }
         self.acc.record_committed_tx(

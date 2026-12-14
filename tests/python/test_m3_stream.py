@@ -4,11 +4,10 @@ import gc
 import threading
 import time
 
-import pytest
-
-import oracle
 import binflow as bf
-from mysql_harness import DockerMySQL, LIVE_MYSQL_IMAGES
+import oracle
+import pytest
+from mysql_harness import LIVE_MYSQL_IMAGES, DockerMySQL
 
 
 @pytest.mark.live
@@ -164,6 +163,7 @@ def test_m3_stream_live_tls_rotation_resume_17mib_and_concurrency(image: str) ->
             t.join(timeout=3.0)
             assert not t.is_alive()
             assert time.monotonic() - close_t0 < 2.0
-            assert len(blocked_exc) == 1 and isinstance(blocked_exc[0], StopIteration)
+            assert len(blocked_exc) == 1
+            assert isinstance(blocked_exc[0], StopIteration)
 
         assert threading.active_count() <= threads_before

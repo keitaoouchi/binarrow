@@ -11,6 +11,7 @@ arrow-buffer.workspace = true
 arrow-data.workspace = true
 arrow-schema.workspace = true
 crc32fast.workspace = true
+# Required for Cargo feature unification with mysql_common (which omits flate2 backend features).
 flate2.workspace = true
 mysql_common.workspace = true
 sha2.workspace = true
@@ -18,3 +19,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+
+[lints]
+workspace = true

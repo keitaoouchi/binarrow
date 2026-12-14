@@ -5,15 +5,14 @@ import pathlib
 import tempfile
 import threading
 
-import pytest
-
 import binflow as bf
+import pytest
 from binflow._sinks_reader import LogicalDDL, reconstruct_logical_stream
 from binflow.checkpoint import SQLiteStore
 from binflow.sinks import ParquetSink
 from mysql_harness import (
-    DockerMySQL,
     LIVE_MYSQL_IMAGES,
+    DockerMySQL,
     apply_logical_rows_to_state,
     current_rss_bytes,
     run_pipeline_until_marker,
@@ -58,7 +57,8 @@ def test_b19_sustained_load_l01_tls_rotations_resume_and_bounded_rss(
                 for idx in range(1, total_rows + 1):
                     note_sql = "NULL" if idx % 7 == 0 else f"'note-{idx}'"
                     batch_sqls.append(
-                        f"INSERT INTO shop.sustained_orders (id, qty, status, note) VALUES ({idx}, {idx % 10}, 'new', {note_sql})"
+                        f"INSERT INTO shop.sustained_orders (id, qty, status, note) "
+                        f"VALUES ({idx}, {idx % 10}, 'new', {note_sql})"
                     )
                     if idx % 20 == 0:
                         batch_sqls.append(
@@ -78,7 +78,8 @@ def test_b19_sustained_load_l01_tls_rotations_resume_and_bounded_rss(
                 # Periodic schema evolution + final sentinel commit.
                 db.exec_sql(
                     "ALTER TABLE shop.sustained_orders MODIFY COLUMN note VARCHAR(96) CHARACTER SET utf8mb4 NULL;\n"
-                    f"INSERT INTO shop.sustained_orders (id, qty, status, note) VALUES ({end_marker}, 1, 'done', 'sentinel');"
+                    "INSERT INTO shop.sustained_orders (id, qty, status, note) "
+                    f"VALUES ({end_marker}, 1, 'done', 'sentinel');"
                 )
             except BaseException as exc:
                 writer_errors.append(exc)

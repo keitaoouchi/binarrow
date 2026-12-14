@@ -14,6 +14,8 @@ use crate::{
 };
 
 const CONTROL_MAX_PACKET_BYTES: usize = 1024 * 1024;
+const CONTROL_MAX_RESULT_COLUMNS: usize = 256;
+const CONTROL_MAX_RESULT_ROWS: usize = 100_000;
 const MAX_AUTH_SWITCHES: usize = 2;
 
 const CLIENT_LONG_PASSWORD: u32 = 1 << 0;
@@ -209,6 +211,11 @@ impl ControlConn {
         let (col_count_u64, _) = decode_control_lenenc(&first)?;
         let col_count = usize::try_from(col_count_u64)
             .map_err(|_| BinflowError::SourceError("resultset column count overflow".into()))?;
+        if col_count == 0 || col_count > CONTROL_MAX_RESULT_COLUMNS {
+            return Err(BinflowError::SourceError(format!(
+                "MySQL control query returned invalid column count {col_count}"
+            )));
+        }
 
         for _ in 0..col_count {
             let col_def = self.read_packet().await?;
@@ -231,6 +238,11 @@ impl ControlConn {
             }
             if is_eof_packet(&pkt) {
                 break;
+            }
+            if rows.len() >= CONTROL_MAX_RESULT_ROWS {
+                return Err(BinflowError::SourceError(format!(
+                    "MySQL control query exceeded {CONTROL_MAX_RESULT_ROWS} rows"
+                )));
             }
             let mut cursor = &pkt[..];
             let mut row = Vec::with_capacity(col_count);
@@ -447,4 +459,31 @@ fn caching_sha2_scramble(password: &str, nonce: &[u8; 20]) -> Vec<u8> {
 
 fn is_eof_packet(pkt: &[u8]) -> bool {
     pkt.first() == Some(&PACKET_EOF) && pkt.len() < 9
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn exec_query_rejects_excessive_column_count() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 64];
+            let _ = sock.read(&mut req_buf).await.unwrap();
+            // Send 1 packet carrying lenenc(500) = [0xfc, 0xf4, 0x01], seq_id=1.
+            let pkt = [3, 0, 0, 1, 0xfc, 0xf4, 0x01];
+            sock.write_all(&pkt).await.unwrap();
+        });
+
+        let client = TcpStream::connect(addr).await.unwrap();
+        let mut conn = ControlConn::new(MyStream::Plain(client));
+        let err = conn.exec_query("SELECT 1").await.unwrap_err();
+        assert!(matches!(err, BinflowError::SourceError(_)), "{err:?}");
+        server.await.unwrap();
+    }
 }

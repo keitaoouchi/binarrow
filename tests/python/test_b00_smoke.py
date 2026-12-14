@@ -6,9 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-import pytest
-
 import binflow as bf
+import pytest
 from binflow import _native
 from binflow.checkpoint import FileStore, SQLiteStore
 from binflow.sinks import ParquetSink
@@ -37,23 +36,23 @@ def test_public_exports_and_exception_hierarchy() -> None:
 
 def test_subscription_validation_and_defensive_copy() -> None:
     cols = ["id", "status"]
-    tables = {"shop.orders": cols}
+    tables: dict[str, list[str] | None] = {"shop.orders": cols}
     sub = bf.Subscription(tables=tables)
     cols.append("extra")
     tables["shop.other"] = None
-    assert sub.tables == {"shop.orders": ("id", "status")}
+    assert sub.tables == {"shop.orders": ("id", "status")}  # type: ignore[attr-defined]
 
     with pytest.raises(TypeError):
         bf.Subscription(tables={"shop.orders": "id"})  # type: ignore[dict-item]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-empty mapping"):
         bf.Subscription(tables={})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"database\.table"):
         bf.Subscription(tables={"orders": ["id"]})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"database\.table"):
         bf.Subscription(tables={"a.b.c": ["id"]})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must not be empty"):
         bf.Subscription(tables={"shop.orders": []})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="duplicate column"):
         bf.Subscription(tables={"shop.orders": ["id", "id"]})
 
 
@@ -62,31 +61,34 @@ def test_file_position_and_batch_policy_validation() -> None:
     assert pos.filename == "bin.000042"
     assert pos.position == 4
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be 4"):
         bf.FilePosition("bin.000042", 120)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-empty binlog file basename"):
         bf.FilePosition("", 4)
 
     policy = bf.BatchPolicy()
     assert policy.target_rows == 8192
     assert policy.max_event_bytes == 67108864
     with pytest.raises(TypeError):
-        bf.BatchPolicy(8192)  # type: ignore[misc]
-    with pytest.raises(ValueError):
+        bf.BatchPolicy(8192)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="max_event_bytes must be >= 19"):
         bf.BatchPolicy(max_event_bytes=10)
 
 
 def test_product_package_mypy_strict_contract() -> None:
     repo_root = pathlib.Path(__file__).resolve().parents[2]
     handoff_readme = repo_root / "docs" / "binflow-handoff" / "api" / "README.md"
-    code = "\n".join(re.findall(r"```python\n(.*?)```", handoff_readme.read_text(), re.S))
+    code = "\n".join(re.findall(r"```python\n(.*?)```", handoff_readme.read_text(), re.DOTALL))
     bad = [
         "source.open(orders)",
         'source.open(orders, start="latest")',
         'bf.FilePosition("bin.000042", 999)',
         'bf.Subscription(tables={"shop.orders": "id"})',
         'bf.MySQL(dsn="dummy", server_id=1)',
-        'pipeline = bf.Pipeline(source=source, subscription=orders, initial_start=first, sink=object(), checkpoint=SQLiteStore("x", key="k"))',
+        (
+            'pipeline = bf.Pipeline(source=source, subscription=orders, '
+            'initial_start=first, sink=object(), checkpoint=SQLiteStore("x", key="k"))'
+        ),
         'SQLiteStore("x", key="k").save(None)',
         'def mutate(c: bf.ChangeSet) -> None: c.next_checkpoint = b"bad"',
     ]
@@ -96,6 +98,7 @@ def test_product_package_mypy_strict_contract() -> None:
         ex.write_text(code)
         res_ok = subprocess.run(
             [sys.executable, "-m", "mypy", "--strict", "--no-pretty", str(ex)],
+            check=False,
             capture_output=True,
             text=True,
             cwd=td,
@@ -105,6 +108,7 @@ def test_product_package_mypy_strict_contract() -> None:
         ex.write_text(code + "\n" + "\n".join(bad))
         res_bad = subprocess.run(
             [sys.executable, "-m", "mypy", "--strict", "--no-pretty", str(ex)],
+            check=False,
             capture_output=True,
             text=True,
             cwd=td,

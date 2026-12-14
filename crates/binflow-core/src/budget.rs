@@ -3,9 +3,7 @@
 use std::collections::HashSet;
 
 use crate::{
-    decode::{
-        measure_rows_event_prealloc, DecodePlan, ParsedRowsEvent, SupportedColType, TableAction,
-    },
+    decode::{DecodePlan, SupportedColType},
     error::BinflowError,
     event::BINLOG_HEADER_LEN,
 };
@@ -75,11 +73,7 @@ impl BatchPolicy {
     }
 }
 
-pub(crate) struct PreparedRowsOp<'a> {
-    pub rows_ev: ParsedRowsEvent<'a>,
-    pub action: TableAction,
-    pub measured: Option<(usize, usize)>,
-}
+pub(crate) const TX_FIXED_OVERHEAD_BYTES: usize = 128;
 
 /// Computes initial Arrow builder pre-allocation capacity bytes for a new `TableBatchBuilder(..., 16)`.
 pub(crate) fn new_builder_init_bytes(plan: &DecodePlan) -> usize {
@@ -114,49 +108,38 @@ fn per_row_fixed_arrow_bytes(plan: &DecodePlan) -> usize {
     1 + 2 * per_image
 }
 
-/// Validates and sizes every `RowsEvent` in a pre-parsed transaction BEFORE mutating builders.
-///
-/// Uses O(rows) pointer skipping (`measure_rows_event_prealloc`) to avoid both under-estimating
-/// wide all-NULL tables and over-estimating single large BLOB rows.
-pub(crate) fn estimate_parsed_tx_arrow_bytes<F>(
-    ops: &mut [PreparedRowsOp<'_>],
+/// Accumulates estimated pre-allocation Arrow bytes for one validated & measured `RowsEvent`
+/// before buffering it into the active transaction.
+pub(crate) fn accumulate_rows_event_arrow_bytes<F>(
+    running_needed: &mut usize,
+    seen_new_batches: &mut HashSet<(String, String, Vec<u8>)>,
+    plan: &DecodePlan,
+    row_count: usize,
+    var_payload_bytes: usize,
     mut has_existing_builder: F,
-) -> Result<usize, BinflowError>
-where
+) where
     F: FnMut(&str, &str, &[u8]) -> bool,
 {
-    let mut needed: usize = 128; // Worst-case tx_key + TxEntry metadata
-    let mut seen_new_batches: HashSet<(String, String, Vec<u8>)> = HashSet::new();
-
-    for op in ops.iter_mut() {
-        let TableAction::Decode(plan) = &op.action else {
-            continue;
-        };
-        let (row_count, var_payload_bytes) = measure_rows_event_prealloc(&op.rows_ev, plan)?;
-        op.measured = Some((row_count, var_payload_bytes));
-        if row_count == 0 {
-            continue;
-        }
-
-        if !has_existing_builder(&plan.database, &plan.table, &plan.schema_id) {
-            let key = (
-                plan.database.clone(),
-                plan.table.clone(),
-                plan.schema_id.clone(),
-            );
-            if seen_new_batches.insert(key) {
-                needed = needed.saturating_add(new_builder_init_bytes(plan));
-            }
-        }
-
-        let per_row = per_row_fixed_arrow_bytes(plan);
-        needed = needed
-            .saturating_add(row_count.saturating_mul(per_row))
-            .saturating_add(var_payload_bytes)
-            .saturating_add(28); // SpanEntry overhead
+    if row_count == 0 {
+        return;
     }
 
-    Ok(needed)
+    if !has_existing_builder(&plan.database, &plan.table, &plan.schema_id) {
+        let key = (
+            plan.database.clone(),
+            plan.table.clone(),
+            plan.schema_id.clone(),
+        );
+        if seen_new_batches.insert(key) {
+            *running_needed = running_needed.saturating_add(new_builder_init_bytes(plan));
+        }
+    }
+
+    let per_row = per_row_fixed_arrow_bytes(plan);
+    *running_needed = running_needed
+        .saturating_add(row_count.saturating_mul(per_row))
+        .saturating_add(var_payload_bytes)
+        .saturating_add(28); // SpanEntry overhead
 }
 
 /// Checks pre-allocation `max_builder_bytes` budget and distinguishes `TransactionTooLarge`

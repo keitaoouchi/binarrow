@@ -62,12 +62,13 @@ fn b10_preallocation_budget_distinguishes_tx_too_large_and_recovers_with_target_
     )
     .unwrap();
     let big_tx = mk_tx_events(1, 1, 32 * 1024, 100);
-    for ev in &big_tx[..3] {
+    for ev in &big_tx[..2] {
         t_huge.push_event(ev.clone()).unwrap();
     }
-    let err = t_huge.push_event(big_tx[3].clone()).unwrap_err();
+    let err = t_huge.push_event(big_tx[2].clone()).unwrap_err();
     assert!(matches!(err, BinflowError::TransactionTooLarge(_)));
     assert_eq!(t_huge.committed_tx_count(), 0);
+    assert!(!t_huge.in_transaction());
 
     // 2. Multi-transaction stream with deterministic 40 KiB BLOBs against max_builder_bytes = 96 KiB:
     // - Tx1 (8 KiB) + Tx2 (8 KiB) fit target_transactions=2 -> ChangeSet 0 emitted cleanly!
@@ -229,7 +230,7 @@ fn b10_budget_catches_wide_all_null_amplification_and_allows_large_single_blob()
             &tmap_all,
         ))
         .unwrap();
-    t_null
+    let null_err = t_null
         .push_event(build_verified_event(
             event_type::WRITE_ROWS_EVENT_V2,
             1_700_000_000,
@@ -238,8 +239,7 @@ fn b10_budget_catches_wide_all_null_amplification_and_allows_large_single_blob()
             0,
             &rows_null,
         ))
-        .unwrap();
-    let null_err = t_null.push_event(build_xid_event(1, 200_540)).unwrap_err();
+        .unwrap_err();
     assert!(matches!(null_err, BinflowError::TransactionTooLarge(_)));
 
     // 2. Single 17 MiB LONGBLOB row (using MYSQL_TYPE_BLOB meta[0]=4) fits comfortably under
@@ -307,4 +307,110 @@ fn b10_budget_catches_wide_all_null_amplification_and_allows_large_single_blob()
     assert_eq!(rows.len(), 1);
     let after = rows[0].5.as_ref().unwrap();
     assert_eq!(after[1].1, common::NormVal::Bytes(big_blob));
+}
+
+#[test]
+fn b10_incremental_tx_staging_blocks_oversized_rollback_and_drops_ignored_tables() {
+    let (_, tmap_items) = harvest_first_table_map("mysql80", "mysql-bin.000002", "items_basic");
+    let tmap_sub = patch_table_id(&tmap_items, 301);
+    let tmap_ign = patch_table_id(&tmap_items, 302);
+
+    // 1. Bounded incremental staging catches 4 x 20 KiB events BEFORE XID/ROLLBACK when cap is 64 KiB.
+    let sub = Subscription::new([("shop.items_basic", ColumnSelection::All)]).unwrap();
+    let policy = BatchPolicy {
+        max_event_bytes: 32 * 1024,
+        max_builder_bytes: 64 * 1024,
+        ..BatchPolicy::default()
+    };
+    let mut tracker = TransactionTracker::new(
+        FIXTURE_UUID.to_vec(),
+        "b10-h2".into(),
+        sub,
+        policy,
+        "mysql-bin.000001".into(),
+    )
+    .unwrap();
+
+    tracker
+        .push_event(build_query_event("shop", "BEGIN", 100, 8))
+        .unwrap();
+    tracker
+        .push_event(build_verified_event(
+            event_type::TABLE_MAP_EVENT,
+            1_700_000_000,
+            1,
+            200,
+            0,
+            &tmap_sub,
+        ))
+        .unwrap();
+
+    let chunk = vec![0x5a; 20 * 1024];
+    let mut hit_err = None;
+    for i in 0..4u32 {
+        let rows = build_items_basic_write_rows(301, 2, i + 1, &chunk, 1);
+        let ev = build_verified_event(
+            event_type::WRITE_ROWS_EVENT_V2,
+            1_700_000_000,
+            1,
+            1000 + i * 21_000,
+            0,
+            &rows,
+        );
+        if let Err(err) = tracker.push_event(ev) {
+            hit_err = Some((i, err));
+            break;
+        }
+    }
+    let (failed_at, err) = hit_err.expect("must abort mid-transaction before XID/ROLLBACK");
+    assert!(failed_at <= 3);
+    assert!(
+        matches!(err, BinflowError::TransactionTooLarge(_)),
+        "{err:?}"
+    );
+    assert!(!tracker.in_transaction());
+
+    // 2. Unsubscribed (ignored) table payloads are discarded immediately after FULL row-image verification.
+    let other_sub = Subscription::new([("shop.orders", ColumnSelection::All)]).unwrap();
+    let mut ign_tracker = TransactionTracker::new(
+        FIXTURE_UUID.to_vec(),
+        "b10-h2-ign".into(),
+        other_sub,
+        policy,
+        "mysql-bin.000001".into(),
+    )
+    .unwrap();
+    ign_tracker
+        .push_event(build_query_event("shop", "BEGIN", 100, 8))
+        .unwrap();
+    ign_tracker
+        .push_event(build_verified_event(
+            event_type::TABLE_MAP_EVENT,
+            1_700_000_000,
+            1,
+            200,
+            0,
+            &tmap_ign,
+        ))
+        .unwrap();
+    for i in 0..20u32 {
+        let rows = build_items_basic_write_rows(302, 2, i + 1, &chunk, 1);
+        ign_tracker
+            .push_event(build_verified_event(
+                event_type::WRITE_ROWS_EVENT_V2,
+                1_700_000_000,
+                1,
+                1000 + i * 21_000,
+                0,
+                &rows,
+            ))
+            .unwrap();
+    }
+    ign_tracker.push_event(build_xid_event(1, 500_000)).unwrap();
+    ign_tracker.finish_eof().unwrap();
+    let cs = ign_tracker
+        .pop_ready()
+        .expect("empty-progress ChangeSet emitted");
+    assert_eq!(cs.transactions.num_rows(), 1);
+    assert!(cs.batches.is_empty());
 }

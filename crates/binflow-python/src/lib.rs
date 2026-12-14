@@ -1,4 +1,8 @@
 //! PyO3 Python bindings for binflow.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::collections::BTreeMap;
 
@@ -24,7 +28,7 @@ fn _native_version() -> &'static str {
     binflow_mysql::core_version()
 }
 
-pub(crate) fn map_binflow_err(py: Python<'_>, err: BinflowError) -> PyErr {
+pub(crate) fn map_binflow_err(py: Python<'_>, err: &BinflowError) -> PyErr {
     let msg = err.to_string();
     let cls_name = match err {
         BinflowError::SourceError(_) => "SourceError",
@@ -60,7 +64,7 @@ pub(crate) fn parse_subscription_dict(tables: &Bound<'_, PyDict>) -> PyResult<Su
         };
         entries.insert(key, selection);
     }
-    Subscription::new(entries).map_err(|e| map_binflow_err(tables.py(), e))
+    Subscription::new(entries).map_err(|e| map_binflow_err(tables.py(), &e))
 }
 
 fn collect_array_data_addrs(data: &arrow_data::ArrayData, out: &mut Vec<usize>) {
@@ -119,7 +123,7 @@ fn core_ddl_to_py<'py>(
 
 pub(crate) fn changeset_to_py<'py>(
     py: Python<'py>,
-    cs: CoreChangeSet,
+    cs: &CoreChangeSet,
 ) -> PyResult<Bound<'py, PyAny>> {
     let types_mod = py.import("binflow._types")?;
 
@@ -208,7 +212,7 @@ fn run_test_file_read(
             max_event_bytes,
         )
     })
-    .map_err(|e| map_binflow_err(py, e))
+    .map_err(|e| map_binflow_err(py, &e))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -237,7 +241,7 @@ fn _test_read_file<'py>(
         },
     )?;
     match cs_opt {
-        Some(cs) => changeset_to_py(py, cs),
+        Some(cs) => changeset_to_py(py, &cs),
         None => Ok(py.None().into_bound(py)),
     }
 }
@@ -275,7 +279,7 @@ fn _test_read_file_with_addrs<'py>(
         .map(|tb| collect_batch_buffer_addrs(&tb.data))
         .collect();
 
-    let py_cs = changeset_to_py(py, cs)?;
+    let py_cs = changeset_to_py(py, &cs)?;
     let py_addrs = PyList::new(
         py,
         addrs_per_batch
@@ -302,7 +306,7 @@ pub(crate) fn parse_batch_policy(
         max_event_bytes: obj.getattr("max_event_bytes")?.extract()?,
         max_builder_bytes: obj.getattr("max_builder_bytes")?.extract()?,
     };
-    parsed.validate().map_err(|e| map_binflow_err(py, e))?;
+    parsed.validate().map_err(|e| map_binflow_err(py, &e))?;
     Ok(parsed)
 }
 
@@ -375,9 +379,9 @@ fn _test_read_files_tracker<'py>(
             }
             Ok(out)
         })
-        .map_err(|e| map_binflow_err(py, e))?;
+        .map_err(|e| map_binflow_err(py, &e))?;
 
-    css.into_iter().map(|cs| changeset_to_py(py, cs)).collect()
+    css.iter().map(|cs| changeset_to_py(py, cs)).collect()
 }
 
 #[pymodule]

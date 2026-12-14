@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 import argparse
 import csv
 import gc
@@ -15,11 +14,11 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, Protocol, cast
 
-import pyarrow as pa
-
 import binflow as bf
+import pyarrow as pa
 from binflow import _native
 from binflow.checkpoint import SQLiteStore
 
@@ -183,15 +182,16 @@ def _run_interleaved_pairs(
     with open(csv_path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["base", "candidate"])
-        for b, c in zip(base_samples, cand_samples):
+        for b, c in zip(base_samples, cand_samples, strict=True):
             w.writerow([f"{b:.9f}", f"{c:.9f}"])
 
     proc = subprocess.run(
         [sys.executable, str(PERF_GATE_PY), str(csv_path)],
+        check=False,
         capture_output=True,
         text=True,
     )
-    ratios = sorted(c / b for b, c in zip(base_samples, cand_samples))
+    ratios = sorted(c / b for b, c in zip(base_samples, cand_samples, strict=True))
     return {
         "csv": str(csv_path.relative_to(REPO_ROOT)),
         "perf_gate_exit": proc.returncode,
@@ -201,7 +201,7 @@ def _run_interleaved_pairs(
         "cpu_base_s": _stats_summary(cpu_base),
         "cpu_candidate_s": _stats_summary(cpu_cand),
         "ratio_ci96_5": {"low": ratios[3], "median": ratios[7], "high": ratios[11]},
-        "raw_pairs_s": list(zip(base_samples, cand_samples)),
+        "raw_pairs_s": list(zip(base_samples, cand_samples, strict=True)),
     }
 
 
@@ -381,9 +381,7 @@ def _extract_after_ids(changes: bf.ChangeSet) -> list[int]:
     for tb in changes.batches:
         after_col = tb.data.column(2)
         assert isinstance(after_col, pa.StructArray)
-        for rid in after_col.field("id").to_pylist():
-            if rid is not None:
-                ids.append(int(rid))
+        ids.extend(int(rid) for rid in after_col.field("id").to_pylist() if rid is not None)
     return ids
 
 
@@ -590,7 +588,8 @@ def _bench_layer4_continuous(db: DockerMySQL, dsn: str, writer_dsn: str, ca: str
 
             t_end = bench._bench_monotonic_ns()
             prod.join(timeout=30.0)
-            assert not prod.is_alive() and not writer_err, f"producer error: {writer_err}"
+            assert not prod.is_alive(), f"producer still alive; error: {writer_err}"
+            assert not writer_err, f"producer error: {writer_err}"
             assert len(writer_times) == n_tx
             assert len(delivered_map) == n_tx
             assert len(saved_map) == n_tx
@@ -753,7 +752,7 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
         f"- **Git Commit**: `{env['git_rev']}`",
         f"- **Host**: `{env['os']}` / `{env['cpu_brand']}` ({env['cpu_count']} CPUs, RAM `{_mib(env['mem_bytes'])}`, load avg `{env['load_avg_1m_5m_15m']}`)",
         f"- **Versions & Flags**: Python `{env['python_version'].split()[0]}`, PyArrow `{env['pyarrow_version']}`, binflow `{env['binflow_version']}`, build `{env['rust_profile']}`",
-        f"- **Live MySQL Tuning (`W3/W6/L3/L4`)**: Docker `mysql:8.0` with `innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`, `binlog_format=ROW`, `binlog_row_image=FULL`, `binlog_row_metadata=FULL`, `binlog_checksum=CRC32` over TLS.",
+        "- **Live MySQL Tuning (`W3/W6/L3/L4`)**: Docker `mysql:8.0` with `innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`, `binlog_format=ROW`, `binlog_row_image=FULL`, `binlog_row_metadata=FULL`, `binlog_checksum=CRC32` over TLS.",
         "",
         "> **Baseline Note**: This is the initial benchmark baseline for `binflow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.",
         "",
@@ -764,7 +763,7 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
         "3. **Limits / Arithmetic**: Verified `output_bytes`, `input_bytes`, row counts, and SHA-256 parity across all workloads cleanly within physical core & loopback memory bandwidth.",
         "4. **Errors & Correctness**: `0` errors across every measured trial; canonical `logical_sha256` verified byte-identical outside timed sections across `direct`, `direct_full_then_select`, and `row_api`.",
         "5. **Repeatability**: All `perf_gate.py` CSVs collected 3 warmups + 15 interleaved `(A, B)` pairs alternating order (`base` vs `candidate`), reporting exact median & 96.5% binomial CI ratios (`ratios[3], ratios[7], ratios[11]`).",
-        "6. **End-to-End Share**: Layer 1–4 measured separately; Arrow C Data Interface boundary export (Layer 2) takes microseconds/sub-millisecond on warm Rust `CoreChangeSet`s, a small fraction of end-to-end live MySQL replication delivery + checkpoint save.",
+        "6. **End-to-End Share**: Layer 1-4 measured separately; Arrow C Data Interface boundary export (Layer 2) takes microseconds/sub-millisecond on warm Rust `CoreChangeSet`s, a small fraction of end-to-end live MySQL replication delivery + checkpoint save.",
         "7. **Work Happened**: Every timed region forces complete row decoding into Arrow arrays, materializes C-Data `ChangeSet`s validated & summed in Python, or writes/delivers/saves all 10,000 committed MySQL rows.",
         "",
         "## Layer 1 — In-Memory Decode (`direct` vs `row_api` vs `full_then_select`)",

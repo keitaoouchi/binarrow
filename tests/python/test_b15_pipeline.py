@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from types import TracebackType
 from typing import Any
 
+import binflow as bf
 import pyarrow as pa
 import pytest
-
-import binflow as bf
 
 
 def _make_cs(seq: int) -> bf.ChangeSet:
@@ -36,7 +36,13 @@ def _make_cs(seq: int) -> bf.ChangeSet:
 
 
 class FakeStream:
-    def __init__(self, trace: list[str], items: list[bf.ChangeSet | BaseException], *, block_forever_at_end: bool = False) -> None:
+    def __init__(
+        self,
+        trace: list[str],
+        items: list[bf.ChangeSet | BaseException],
+        *,
+        block_forever_at_end: bool = False,
+    ) -> None:
         self.trace = trace
         self.items = list(items)
         self.block_forever_at_end = block_forever_at_end
@@ -81,7 +87,12 @@ class FakeStream:
 
 
 class FakeSource:
-    def __init__(self, trace: list[str], stream_factory: Any, open_exc: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        trace: list[str],
+        stream_factory: Callable[[], FakeStream],
+        open_exc: BaseException | None = None,
+    ) -> None:
         self.trace = trace
         self.stream_factory = stream_factory
         self.open_exc = open_exc
@@ -240,7 +251,7 @@ def test_b15_fault_injection_at_every_stage_no_prefetch_or_auto_save() -> None:
     t4: list[str] = []
     stream4 = FakeStream(t4, [_make_cs(1), _make_cs(2), _make_cs(3)])
     cp4 = PositionalCheckpointStore(t4)
-    with pytest.raises(RuntimeError, match="boom in sink.write"):
+    with pytest.raises(RuntimeError, match=r"boom in sink\.write"):
         bf.Pipeline(
             source=FakeSource(t4, lambda: stream4),  # type: ignore[arg-type]
             subscription=sub,
@@ -255,7 +266,7 @@ def test_b15_fault_injection_at_every_stage_no_prefetch_or_auto_save() -> None:
     t5: list[str] = []
     stream5 = FakeStream(t5, [_make_cs(1), _make_cs(2)])
     cp5 = PositionalCheckpointStore(t5, fail_save_on=b"tok-1")
-    with pytest.raises(bf.CheckpointError, match="boom in checkpoint.save"):
+    with pytest.raises(bf.CheckpointError, match=r"boom in checkpoint\.save"):
         bf.Pipeline(
             source=FakeSource(t5, lambda: stream5),  # type: ignore[arg-type]
             subscription=sub,
@@ -331,7 +342,7 @@ def test_b15_stop_semantics_idle_next_and_inflight_write() -> None:
         checkpoint=cp3,
     )
     holder3["p"] = pipe3
-    with pytest.raises(RuntimeError, match="boom in sink.write"):
+    with pytest.raises(RuntimeError, match=r"boom in sink\.write"):
         pipe3.run()
     assert cp3.saved_tokens == []
 

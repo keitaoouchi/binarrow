@@ -1,4 +1,8 @@
 //! MySQL binlog file reader and live replication transport adapter for binflow.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod file;
 pub mod header;

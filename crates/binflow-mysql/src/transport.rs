@@ -488,9 +488,7 @@ impl FrameDecoder {
                             ))));
                         }
                         PACKET_OK => {
-                            let hdr_bytes: &[u8; BINLOG_HEADER_LEN] = buf[1..1 + BINLOG_HEADER_LEN]
-                                .try_into()
-                                .expect("slice length is fixed at 19 bytes");
+                            let [_, ref hdr_bytes @ ..] = buf;
                             let header = BinlogHeader::from_bytes(hdr_bytes);
                             let event_size = match validate_header_before_alloc(
                                 &header,

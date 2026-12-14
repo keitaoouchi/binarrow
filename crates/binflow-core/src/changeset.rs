@@ -154,14 +154,14 @@ fn extract_query_charset_id(status_vars: &[u8]) -> Option<u16> {
 
 /// Parses a `ROTATE_EVENT` payload (header and CRC32 stripped) into `(next_pos, next_filename)`.
 pub fn parse_rotate_event(payload: &[u8]) -> Result<(u64, String), BinflowError> {
-    if payload.len() < 8 {
+    let Some((pos_bytes, rest)) = payload.split_first_chunk::<8>() else {
         return Err(BinflowError::InvalidEvent(format!(
             "ROTATE_EVENT payload too short: {} bytes",
             payload.len()
         )));
-    }
-    let next_pos = u64::from_le_bytes(payload[..8].try_into().expect("8-byte slice"));
-    let filename = std::str::from_utf8(&payload[8..])
+    };
+    let next_pos = u64::from_le_bytes(*pos_bytes);
+    let filename = std::str::from_utf8(rest)
         .map_err(|err| BinflowError::InvalidEvent(format!("invalid ROTATE filename UTF-8: {err}")))?
         .to_owned();
     Ok((next_pos, filename))
@@ -519,17 +519,16 @@ impl ChangeSetAssembler {
         log_epoch: String,
         subscription: Subscription,
         initial_filename: String,
-    ) -> Self {
+    ) -> Result<Self, BinflowError> {
         let mut tracker = TransactionTracker::new(
             source_uuid,
             log_epoch,
             subscription,
             crate::budget::BatchPolicy::unbounded(),
             initial_filename,
-        )
-        .expect("ChangeSetAssembler requires valid non-empty epoch, uuid, and filename");
+        )?;
         tracker.set_allow_ddl(false);
-        Self { tracker }
+        Ok(Self { tracker })
     }
 
     /// Returns whether an uncommitted transaction is currently open (`BEGIN` seen without `XID`).

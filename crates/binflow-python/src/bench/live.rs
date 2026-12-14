@@ -76,7 +76,7 @@ pub(crate) fn _bench_exec_sql(
             Ok(())
         })
     })
-    .map_err(|e| crate::map_binflow_err(py, e))
+    .map_err(|e| crate::map_binflow_err(py, &e))
 }
 
 #[pyfunction]
@@ -90,8 +90,8 @@ pub(crate) fn _bench_continuous_insert_txs(
     count: u32,
     payload_hex: &str,
 ) -> PyResult<Vec<(u32, u64, u64)>> {
-    validate_table_ident(table).map_err(|e| crate::map_binflow_err(py, e))?;
-    validate_hex(payload_hex).map_err(|e| crate::map_binflow_err(py, e))?;
+    validate_table_ident(table).map_err(|e| crate::map_binflow_err(py, &e))?;
+    validate_hex(payload_hex).map_err(|e| crate::map_binflow_err(py, &e))?;
     let dsn = dsn.to_owned();
     let tls_ca = tls_ca.map(PathBuf::from);
     let table = table.to_owned();
@@ -113,7 +113,7 @@ pub(crate) fn _bench_continuous_insert_txs(
             Ok(out)
         })
     })
-    .map_err(|e| crate::map_binflow_err(py, e))
+    .map_err(|e| crate::map_binflow_err(py, &e))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -220,5 +220,5 @@ pub(crate) fn _bench_live_row_api_replay(
             Ok((elapsed, rows_seen))
         })
     })
-    .map_err(|e| crate::map_binflow_err(py, e))
+    .map_err(|e| crate::map_binflow_err(py, &e))
 }

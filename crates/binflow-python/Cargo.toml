@@ -26,3 +26,6 @@ mysql_common = { workspace = true, optional = true }
 pyo3.workspace = true
 sha2 = { workspace = true, optional = true }
 tokio.workspace = true
+
+[lints]
+workspace = true

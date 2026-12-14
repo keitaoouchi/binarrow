@@ -96,7 +96,7 @@ fn r01_rejects_every_mid_event_byte_truncation_of_real_binlog_without_panic() {
             assert!(
                 matches!(
                     res,
-                    Err(BinflowError::InvalidEvent(_)) | Err(BinflowError::CheckpointError(_))
+                    Err(BinflowError::InvalidEvent(_) | BinflowError::CheckpointError(_))
                 ),
                 "mid-event truncation at len={len} of {} was not rejected: {res:?}",
                 src.len()

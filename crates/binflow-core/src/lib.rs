@@ -1,4 +1,8 @@
 //! Pure Rust core for binflow: position, schema decoding, transaction tracking, and Arrow batch assembly.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod budget;
 pub mod changeset;
