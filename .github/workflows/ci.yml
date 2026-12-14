@@ -24,8 +24,8 @@ jobs:
       - run: PYO3_PYTHON=$(which python) cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: RUSTDOCFLAGS="-D warnings" PYO3_PYTHON=$(which python) cargo doc --workspace --no-deps --all-features
       - run: PYO3_PYTHON=$(which python) cargo test --workspace
-      - run: PYO3_PYTHON=$(which python) cargo test -p binflow-mysql --all-features
-      - run: PYO3_PYTHON=$(which python) cargo test -p binflow-python --features bench
+      - run: PYO3_PYTHON=$(which python) cargo test -p binarrow-mysql --all-features
+      - run: PYO3_PYTHON=$(which python) cargo test -p binarrow-python --features bench
 
   handoff-contract:
     runs-on: ubuntu-latest
@@ -50,12 +50,12 @@ jobs:
       - run: |
           python -m pip install maturin pytest pyarrow==26.0.1 pyarrow-stubs==20.0.0.20260819 mypy==2.4.1 ruff==0.17.7
           python -m ruff check python tests/python benchmarks scripts
-          python -m mypy --strict python/binflow tests/python benchmarks scripts
+          python -m mypy --strict python/binarrow tests/python benchmarks scripts
           maturin build --release --out dist
           python -m venv /tmp/wheel-venv
-          /tmp/wheel-venv/bin/python -m pip install dist/binflow-*.whl pyarrow==26.0.1 pyarrow-stubs==20.0.0.20260819 mypy==2.4.1 pytest
-          /tmp/wheel-venv/bin/python -c "import binflow; assert 'site-packages' in binflow.__file__"
-          (cd /tmp && /tmp/wheel-venv/bin/python -m mypy --strict -c "import binflow, binflow.checkpoint, binflow.sinks")
+          /tmp/wheel-venv/bin/python -m pip install dist/binarrow-*.whl pyarrow==26.0.1 pyarrow-stubs==20.0.0.20260819 mypy==2.4.1 pytest
+          /tmp/wheel-venv/bin/python -c "import binarrow; assert 'site-packages' in binarrow.__file__"
+          (cd /tmp && /tmp/wheel-venv/bin/python -m mypy --strict -c "import binarrow, binarrow.checkpoint, binarrow.sinks")
           /tmp/wheel-venv/bin/python -m pytest tests/python -m "not live"
 
   mysql-live-matrix:
@@ -73,5 +73,5 @@ jobs:
       - run: |
           python -m pip install maturin pytest pyarrow==26.0.1
           maturin develop --release
-          BINFLOW_FUZZ_SECONDS=900 cargo test --workspace -- --ignored
-          BINFLOW_MYSQL_IMAGE=${{ matrix.mysql_image }} python -m pytest tests/python -m live
+          BINARROW_FUZZ_SECONDS=900 cargo test --workspace -- --ignored
+          BINARROW_MYSQL_IMAGE=${{ matrix.mysql_image }} python -m pytest tests/python -m live

@@ -17,10 +17,10 @@ import time
 from collections.abc import Callable
 from typing import Any, Protocol, cast
 
-import binflow as bf
+import binarrow as bf
 import pyarrow as pa
-from binflow import _native
-from binflow.checkpoint import SQLiteStore
+from binarrow import _native
+from binarrow.checkpoint import SQLiteStore
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "benchmarks" / "results"
@@ -137,7 +137,7 @@ def _collect_env_metadata() -> dict[str, Any]:
         "load_avg_1m_5m_15m": list(os.getloadavg()),
         "python_version": sys.version,
         "pyarrow_version": pa.__version__,
-        "binflow_version": importlib.metadata.version("binflow"),
+        "binarrow_version": importlib.metadata.version("binarrow"),
         "native_version": _native._native_version(),
         "rust_profile": "release (maturin develop --release --features bench)",
     }
@@ -423,7 +423,7 @@ def _bench_layer3_and_layer4_live() -> dict[str, Any]:
         src_replay = bf.MySQL(dsn=dsn, server_id=901, log_epoch="b18-l3", tls_ca=ca)
         policy_replay = bf.BatchPolicy(target_rows=8192, target_transactions=1024, linger_ms=5)
 
-        def _run_binflow_live(include_connect: bool) -> tuple[float, int]:
+        def _run_binarrow_live(include_connect: bool) -> tuple[float, int]:
             t_cold = time.monotonic_ns()
             with src_replay.open(
                 sub_replay,
@@ -441,9 +441,9 @@ def _bench_layer3_and_layer4_live() -> dict[str, Any]:
             start_ns = t_cold if include_connect else t_warm
             return ((t_end - start_ns) / 1e9, seen)
 
-        # Warm replay: Binflow direct vs Rust mysql_common Row API
+        # Warm replay: Binarrow direct vs Rust mysql_common Row API
         for _ in range(2):
-            _run_binflow_live(False)
+            _run_binarrow_live(False)
             bench._bench_live_row_api_replay(
                 dsn, ca, "shop.b18_replay", replay_start_file, 4, 8192, False
             )
@@ -453,7 +453,7 @@ def _bench_layer3_and_layer4_live() -> dict[str, Any]:
         cold_direct_s: list[float] = []
         cold_rowapi_s: list[float] = []
         for _ in range(5):
-            wd, cnt = _run_binflow_live(False)
+            wd, cnt = _run_binarrow_live(False)
             assert cnt == 8192
             wr_ns, rcnt = bench._bench_live_row_api_replay(
                 dsn, ca, "shop.b18_replay", replay_start_file, 4, 8192, False
@@ -462,7 +462,7 @@ def _bench_layer3_and_layer4_live() -> dict[str, Any]:
             warm_direct_s.append(wd)
             warm_rowapi_s.append(wr_ns / 1e9)
 
-            cd, ccnt = _run_binflow_live(True)
+            cd, ccnt = _run_binarrow_live(True)
             assert ccnt == 8192
             cr_ns, crcnt = bench._bench_live_row_api_replay(
                 dsn, ca, "shop.b18_replay", replay_start_file, 4, 8192, True
@@ -474,9 +474,9 @@ def _bench_layer3_and_layer4_live() -> dict[str, Any]:
         layer3 = {
             "rows": 8192,
             "mysql_settings": {"innodb_flush_log_at_trx_commit": 2, "sync_binlog": 0},
-            "warm_binflow_direct_s": _stats_summary(warm_direct_s),
+            "warm_binarrow_direct_s": _stats_summary(warm_direct_s),
             "warm_mysql_common_row_api_s": _stats_summary(warm_rowapi_s),
-            "cold_connect_binflow_direct_s": _stats_summary(cold_direct_s),
+            "cold_connect_binarrow_direct_s": _stats_summary(cold_direct_s),
             "cold_connect_mysql_common_row_api_s": _stats_summary(cold_rowapi_s),
         }
 
@@ -510,7 +510,7 @@ def _bench_layer4_continuous(db: DockerMySQL, dsn: str, writer_dsn: str, ca: str
             except BaseException as exc:
                 writer_err.append(exc)
 
-        with tempfile.TemporaryDirectory(prefix=f"binflow-b18-{mode}-") as td:
+        with tempfile.TemporaryDirectory(prefix=f"binarrow-b18-{mode}-") as td:
             cp = SQLiteStore(pathlib.Path(td) / "cp.db", key=mode)
             src = bf.MySQL(
                 dsn=dsn,
@@ -746,15 +746,15 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
     w = l1["workloads"]
 
     lines = [
-        "# Binflow v0.1 Benchmark Baseline (`B18`)",
+        "# Binarrow v0.1 Benchmark Baseline (`B18`)",
         "",
         f"- **Timestamp (UTC)**: `{env['timestamp_utc']}`",
         f"- **Git Commit**: `{env['git_rev']}`",
         f"- **Host**: `{env['os']}` / `{env['cpu_brand']}` ({env['cpu_count']} CPUs, RAM `{_mib(env['mem_bytes'])}`, load avg `{env['load_avg_1m_5m_15m']}`)",
-        f"- **Versions & Flags**: Python `{env['python_version'].split()[0]}`, PyArrow `{env['pyarrow_version']}`, binflow `{env['binflow_version']}`, build `{env['rust_profile']}`",
+        f"- **Versions & Flags**: Python `{env['python_version'].split()[0]}`, PyArrow `{env['pyarrow_version']}`, binarrow `{env['binarrow_version']}`, build `{env['rust_profile']}`",
         "- **Live MySQL Tuning (`W3/W6/L3/L4`)**: Docker `mysql:8.0` with `innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`, `binlog_format=ROW`, `binlog_row_image=FULL`, `binlog_row_metadata=FULL`, `binlog_checksum=CRC32` over TLS.",
         "",
-        "> **Baseline Note**: This is the initial benchmark baseline for `binflow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.",
+        "> **Baseline Note**: This is the initial benchmark baseline for `binarrow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.",
         "",
         "## Benchmark Checklist Summary (`benchmark-checklist`)",
         "",
@@ -827,9 +827,9 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
             "",
             "## Layer 3 — Live MySQL 8.0 TLS Replay (8,192 Rows: Warm vs Cold Connect)",
             "",
-            f"- **Warm Direct `binflow`**: median `{l3['warm_binflow_direct_s']['p50']*1000:.2f} ms` (min `{l3['warm_binflow_direct_s']['min']*1000:.2f}`, max `{l3['warm_binflow_direct_s']['max']*1000:.2f}`)",
+            f"- **Warm Direct `binarrow`**: median `{l3['warm_binarrow_direct_s']['p50']*1000:.2f} ms` (min `{l3['warm_binarrow_direct_s']['min']*1000:.2f}`, max `{l3['warm_binarrow_direct_s']['max']*1000:.2f}`)",
             f"- **Warm `mysql_common` Row API**: median `{l3['warm_mysql_common_row_api_s']['p50']*1000:.2f} ms`",
-            f"- **Cold Connect + Replay `binflow` (separate series)**: median `{l3['cold_connect_binflow_direct_s']['p50']*1000:.2f} ms`",
+            f"- **Cold Connect + Replay `binarrow` (separate series)**: median `{l3['cold_connect_binarrow_direct_s']['p50']*1000:.2f} ms`",
             f"- **Cold Connect + Replay `mysql_common` Row API**: median `{l3['cold_connect_mysql_common_row_api_s']['p50']*1000:.2f} ms`",
             "",
             "## Layer 4 — Continuous Delivery (10,000 Individual Committed Txs, Single Monotonic Clock)",

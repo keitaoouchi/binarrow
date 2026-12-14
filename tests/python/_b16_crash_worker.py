@@ -6,10 +6,10 @@ import pathlib
 import sys
 import threading
 
-import binflow as bf
-from binflow._sinks_reader import MANIFEST_FILENAME
-from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import ParquetSink
+import binarrow as bf
+from binarrow._sinks_reader import MANIFEST_FILENAME
+from binarrow.checkpoint import FileStore, SQLiteStore
+from binarrow.sinks import ParquetSink
 from mysql_harness import has_marker_row
 
 

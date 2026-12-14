@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 import pathlib
 
-import binflow as bf
+import binarrow as bf
 import oracle
 import pytest
-from binflow import _native
+from binarrow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 

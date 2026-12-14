@@ -4,7 +4,7 @@ import gc
 import threading
 import time
 
-import binflow as bf
+import binarrow as bf
 import oracle
 import pytest
 from mysql_harness import LIVE_MYSQL_IMAGES, DockerMySQL

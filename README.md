@@ -1,4 +1,4 @@
-# binflow (`0.1.0` / `v0.1rc1`)
+# binarrow (`0.1.0` / `v0.1rc1`)
 
 Synchronous MySQL 8.0 / 8.4 binary log CDC engine written in Rust, delivering committed transactions to Python as Apache Arrow `RecordBatch`es via the Arrow C Data Interface alongside single-consumer durability adapters (`Pipeline`, `SQLiteStore`, `FileStore`, `ParquetSink`).
 
@@ -12,11 +12,17 @@ Synchronous MySQL 8.0 / 8.4 binary log CDC engine written in Rust, delivering co
   - `binlog_checksum = CRC32`
 - **Replication grants** on the replication user: `REPLICATION SLAVE, REPLICATION CLIENT, SELECT` (on replicated tables).
 
-## Installation (Local Release Wheel)
+## Installation
+
+```bash
+pip install binarrow
+```
+
+Or build a release wheel locally with [maturin](https://www.maturin.rs/):
 
 ```bash
 maturin build --release --out dist
-pip install dist/binflow-*.whl
+pip install dist/binarrow-*.whl
 ```
 
 ## Quickstart 1: Managed `Pipeline` with `ParquetSink` & `SQLiteStore`
@@ -26,23 +32,23 @@ pip install dist/binflow-*.whl
 
 ```python
 import threading
-import binflow as bf
-from binflow.checkpoint import SQLiteStore
-from binflow.sinks import ParquetSink
+import binarrow as ba
+from binarrow.checkpoint import SQLiteStore
+from binarrow.sinks import ParquetSink
 
-sub = bf.Subscription(tables={"shop.orders": ("id", "status", "note")})
-source = bf.MySQL(
+sub = ba.Subscription(tables={"shop.orders": ("id", "status", "note")})
+source = ba.MySQL(
     dsn="mysql://repl:secret_pw_99@localhost:3306",
     server_id=1001,
     log_epoch="prod-cluster-v1",
     tls_ca="/path/to/ca.pem",  # omit only when using Mozilla WebPKI public CAs
 )
-policy = bf.BatchPolicy(target_rows=8192, target_transactions=1024, linger_ms=100)
+policy = ba.BatchPolicy(target_rows=8192, target_transactions=1024, linger_ms=100)
 
-pipe = bf.Pipeline(
+pipe = ba.Pipeline(
     source=source,
     subscription=sub,
-    initial_start=bf.FilePosition("mysql-bin.000001", 4),
+    initial_start=ba.FilePosition("mysql-bin.000001", 4),
     sink=ParquetSink("./cdc_out"),
     checkpoint=SQLiteStore("./checkpoints.db", key="orders-v1"),
     policy=policy,
@@ -68,20 +74,20 @@ pipe.run()
 For downstream transactional databases where data and checkpoint offsets commit together atomically, iterate `MySQL.open(...)` directly:
 
 ```python
-import binflow as bf
-from binflow.checkpoint import FileStore
+import binarrow as ba
+from binarrow.checkpoint import FileStore
 
-sub = bf.Subscription(tables={"shop.orders": None})
-src = bf.MySQL(
+sub = ba.Subscription(tables={"shop.orders": None})
+src = ba.MySQL(
     dsn="mysql://repl:secret_pw_99@localhost:3306",
     server_id=1002,
     log_epoch="manual-v1",
     tls_ca="/path/to/ca.pem",
 )
 cp = FileStore("./orders.cp")
-start: bf.Start = cp.load() or bf.FilePosition("mysql-bin.000001", 4)
+start: ba.Start = cp.load() or ba.FilePosition("mysql-bin.000001", 4)
 
-with src.open(sub, start=start, policy=bf.BatchPolicy(linger_ms=50)) as stream:
+with src.open(sub, start=start, policy=ba.BatchPolicy(linger_ms=50)) as stream:
     for changes in stream:
         if changes.ddl is not None:
             # Standalone DDL event (batches, transactions, spans are empty)
@@ -105,7 +111,7 @@ with src.open(sub, start=start, policy=bf.BatchPolicy(linger_ms=50)) as stream:
   - `TINYINT` (`int8`/`uint8` — `TINYINT(1)` is never coerced to `bool`), `SMALLINT` (`int16`/`uint16`), `MEDIUMINT` (`int32`/`uint32`), `INT` (`int32`/`uint32`), `BIGINT` (`int64`/`uint64`)
   - `VARCHAR`, `CHAR`, `TINYTEXT`, `TEXT`, `MEDIUMTEXT`, `LONGTEXT` with `utf8mb4` collation (`utf8`)
   - `VARBINARY`, `BINARY`, `TINYBLOB`, `BLOB`, `MEDIUMBLOB`, `LONGBLOB` (`binary`)
-- **Explicitly Unsupported in v0.1** (raise typed `BinflowError` subclasses rather than silently misdecoding):
+- **Explicitly Unsupported in v0.1** (raise typed `BinarrowError` subclasses rather than silently misdecoding):
   - `DECIMAL`, `ENUM`, `SET` always raise `UnsupportedEvent` on subscribed tables; `FLOAT`/`DOUBLE`, temporal (`DATE`, `TIME`, `DATETIME`, `TIMESTAMP`, `YEAR`), `BIT`, `JSON`, `GEOMETRY`, `VECTOR`, and non-`utf8mb4` non-binary strings raise `UnsupportedEvent` when included in a subscription (they can be skipped only if omitted under column projection)
   - `PARTIAL_UPDATE_ROWS_EVENT` and `MINIMAL` row images raise `UnsupportedEvent`
   - `TRANSACTION_PAYLOAD_EVENT` compressed binlog payloads (`binlog_transaction_compression=ON`) raise `UnsupportedEvent` pre-decompression

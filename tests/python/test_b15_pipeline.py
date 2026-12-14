@@ -5,7 +5,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Any
 
-import binflow as bf
+import binarrow as bf
 import pyarrow as pa
 import pytest
 

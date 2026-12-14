@@ -1,0 +1,33 @@
+[package]
+name = "binarrow-python"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+bench = ["dep:arrow-buffer", "dep:mysql_common", "dep:sha2", "binarrow-mysql/bench-control"]
+
+[dependencies]
+arrow-array.workspace = true
+arrow-buffer = { workspace = true, optional = true }
+arrow-data.workspace = true
+arrow-pyarrow.workspace = true
+arrow-schema.workspace = true
+binarrow-core = { path = "../binarrow-core" }
+binarrow-mysql = { path = "../binarrow-mysql" }
+mysql_common = { workspace = true, optional = true }
+pyo3.workspace = true
+sha2 = { workspace = true, optional = true }
+tokio.workspace = true
+
+[lints]
+workspace = true

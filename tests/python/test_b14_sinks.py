@@ -11,8 +11,8 @@ import oracle
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from binflow import DDL, ChangeSet, TableBatch, _native, _types
-from binflow._sinks_reader import (
+from binarrow import DDL, ChangeSet, TableBatch, _native, _types
+from binarrow._sinks_reader import (
     LogicalDDL,
     LogicalRow,
     expand_logical_stream,
@@ -20,7 +20,7 @@ from binflow._sinks_reader import (
     read_manifest_history,
     reconstruct_logical_stream,
 )
-from binflow.sinks import ParquetSink
+from binarrow.sinks import ParquetSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -604,7 +604,7 @@ def test_mkdir_p_and_fsync_syncs_every_created_directory_level(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import binflow._fs as fs_mod
+    import binarrow._fs as fs_mod
 
     synced: list[pathlib.Path] = []
     monkeypatch.setattr(fs_mod, "fsync_dir", lambda path: synced.append(pathlib.Path(path)))

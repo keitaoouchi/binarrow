@@ -14,7 +14,7 @@
     ],
     "python_version": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 21.0.0 (clang-2100.3.34.2)]",
     "pyarrow_version": "26.0.1",
-    "binflow_version": "0.1.0",
+    "binarrow_version": "0.1.0",
     "native_version": "0.1.0",
     "rust_profile": "release (maturin develop --release --features bench)"
   },
@@ -1357,7 +1357,7 @@
       "innodb_flush_log_at_trx_commit": 2,
       "sync_binlog": 0
     },
-    "warm_binflow_direct_s": {
+    "warm_binarrow_direct_s": {
       "n": 5.0,
       "min": 0.000840167,
       "p50": 0.000936875,
@@ -1373,7 +1373,7 @@
       "p99": 0.008569375,
       "max": 0.008569375
     },
-    "cold_connect_binflow_direct_s": {
+    "cold_connect_binarrow_direct_s": {
       "n": 5.0,
       "min": 0.004210417,
       "p50": 0.004665834,

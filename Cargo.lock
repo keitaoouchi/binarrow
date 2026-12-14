@@ -127,7 +127,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "binflow-core"
+name = "binarrow-core"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
@@ -143,12 +143,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "binflow-mysql"
+name = "binarrow-mysql"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
- "binflow-core",
+ "binarrow-core",
  "bytes",
  "crc32fast",
  "mysql_async",
@@ -165,7 +165,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "binflow-python"
+name = "binarrow-python"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
@@ -173,8 +173,8 @@ dependencies = [
  "arrow-data",
  "arrow-pyarrow",
  "arrow-schema",
- "binflow-core",
- "binflow-mysql",
+ "binarrow-core",
+ "binarrow-mysql",
  "mysql_common",
  "pyo3",
  "sha2",

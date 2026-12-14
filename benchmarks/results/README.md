@@ -1,12 +1,12 @@
-# Binflow v0.1 Benchmark Baseline (`B18`)
+# Binarrow v0.1 Benchmark Baseline (`B18`)
 
 - **Timestamp (UTC)**: `2026-12-14T08:58:06Z`
 - **Git Commit**: `719f0f40258530fc42b9599311d877b4bf2d2842`
 - **Host**: `macOS-27.2.1-arm64-arm-64bit` / `Apple M4 Pro` (14 CPUs, RAM `65536.00 MiB`, load avg `[4.216796875, 2.8974609375, 2.50537109375]`)
-- **Versions & Flags**: Python `3.12.16`, PyArrow `26.0.1`, binflow `0.1.0`, build `release (maturin develop --release --features bench)`
+- **Versions & Flags**: Python `3.12.16`, PyArrow `26.0.1`, binarrow `0.1.0`, build `release (maturin develop --release --features bench)`
 - **Live MySQL Tuning (`W3/W6/L3/L4`)**: Docker `mysql:8.0` with `innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`, `binlog_format=ROW`, `binlog_row_image=FULL`, `binlog_row_metadata=FULL`, `binlog_checksum=CRC32` over TLS.
 
-> **Baseline Note**: This is the initial benchmark baseline for `binflow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.
+> **Baseline Note**: This is the initial benchmark baseline for `binarrow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.
 
 ## Benchmark Checklist Summary (`benchmark-checklist`)
 
@@ -60,9 +60,9 @@
 
 ## Layer 3 — Live MySQL 8.0 TLS Replay (8,192 Rows: Warm vs Cold Connect)
 
-- **Warm Direct `binflow`**: median `0.94 ms` (min `0.84`, max `1.59`)
+- **Warm Direct `binarrow`**: median `0.94 ms` (min `0.84`, max `1.59`)
 - **Warm `mysql_common` Row API**: median `4.67 ms`
-- **Cold Connect + Replay `binflow` (separate series)**: median `4.67 ms`
+- **Cold Connect + Replay `binarrow` (separate series)**: median `4.67 ms`
 - **Cold Connect + Replay `mysql_common` Row API**: median `8.89 ms`
 
 ## Layer 4 — Continuous Delivery (10,000 Individual Committed Txs, Single Monotonic Clock)

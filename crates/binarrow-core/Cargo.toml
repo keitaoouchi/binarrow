@@ -1,0 +1,26 @@
+[package]
+name = "binarrow-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+arrow-array.workspace = true
+arrow-buffer.workspace = true
+arrow-data.workspace = true
+arrow-schema.workspace = true
+crc32fast.workspace = true
+# Required for Cargo feature unification with mysql_common (which omits flate2 backend features).
+flate2.workspace = true
+mysql_common.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

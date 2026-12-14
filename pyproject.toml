@@ -3,7 +3,7 @@ requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "binflow"
+name = "binarrow"
 version = "0.1.0"
 description = "MySQL binlog CDC to Apache Arrow for Python"
 readme = "README.md"
@@ -13,15 +13,38 @@ requires-python = ">=3.12"
 dependencies = [
     "pyarrow>=26.0.1",
 ]
+keywords = ["mysql", "binlog", "cdc", "arrow", "pyarrow", "replication", "rust"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Rust",
+    "Topic :: Database",
+    "Typing :: Typed",
+]
 
 [project.urls]
-Repository = "https://github.com/keitaoouchi/binflow"
+Homepage = "https://github.com/keitaoouchi/binarrow"
+Repository = "https://github.com/keitaoouchi/binarrow"
+Issues = "https://github.com/keitaoouchi/binarrow/issues"
 
 [tool.maturin]
-manifest-path = "crates/binflow-python/Cargo.toml"
+manifest-path = "crates/binarrow-python/Cargo.toml"
 python-source = "python"
-module-name = "binflow._native"
+module-name = "binarrow._native"
 features = ["extension-module"]
+exclude = [
+    "tests/**",
+    "docs/**",
+    "benchmarks/**",
+    "scripts/**",
+    ".github/**",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
@@ -43,9 +66,9 @@ target-version = "py312"
 line-length = 120
 extend-exclude = [
     "docs/binflow-handoff",
-    "python/binflow/__init__.pyi",
-    "python/binflow/checkpoint.pyi",
-    "python/binflow/sinks.pyi",
+    "python/binarrow/__init__.pyi",
+    "python/binarrow/checkpoint.pyi",
+    "python/binarrow/sinks.pyi",
 ]
 
 [tool.ruff.lint]
@@ -69,15 +92,16 @@ select = [
 ]
 ignore = [
     "RUF022", # Keep frozen public __all__ ordering untouched
-    "UP040",  # Keep runtime union TypeAlias compatibility for binflow.Start
+    "UP040",  # Keep runtime union TypeAlias compatibility for binarrow.Start
 ]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
     "BatchPolicy",
+    "ba.BatchPolicy",
     "bf.BatchPolicy",
-    "binflow.BatchPolicy",
-    "binflow._types.BatchPolicy",
+    "binarrow.BatchPolicy",
+    "binarrow._types.BatchPolicy",
 ]
 
 [tool.ruff.lint.per-file-ignores]

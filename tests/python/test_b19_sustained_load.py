@@ -5,11 +5,11 @@ import pathlib
 import tempfile
 import threading
 
-import binflow as bf
+import binarrow as bf
 import pytest
-from binflow._sinks_reader import LogicalDDL, reconstruct_logical_stream
-from binflow.checkpoint import SQLiteStore
-from binflow.sinks import ParquetSink
+from binarrow._sinks_reader import LogicalDDL, reconstruct_logical_stream
+from binarrow.checkpoint import SQLiteStore
+from binarrow.sinks import ParquetSink
 from mysql_harness import (
     LIVE_MYSQL_IMAGES,
     DockerMySQL,
@@ -84,7 +84,7 @@ def test_b19_sustained_load_l01_tls_rotations_resume_and_bounded_rss(
             except BaseException as exc:
                 writer_errors.append(exc)
 
-        with tempfile.TemporaryDirectory(prefix="binflow-l01-") as td:
+        with tempfile.TemporaryDirectory(prefix="binarrow-l01-") as td:
             root = pathlib.Path(td)
             sink_dir = root / "parquet"
             cp_db = root / "cp.db"

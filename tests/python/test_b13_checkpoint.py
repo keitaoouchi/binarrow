@@ -8,9 +8,9 @@ import sys
 import zlib
 from pathlib import Path
 
-import binflow as bf
+import binarrow as bf
 import pytest
-from binflow.checkpoint import FileStore, SQLiteStore
+from binarrow.checkpoint import FileStore, SQLiteStore
 
 
 class _CustomPath:
@@ -94,14 +94,14 @@ def test_file_store_lifecycle_idempotency_and_wire_framing(tmp_path: Path) -> No
     assert store.load() is None
     assert not cp_path.exists()
 
-    tok1 = b"\x00binflow-v1\x01\x02\xff"
+    tok1 = b"\x00binarrow-v1\x01\x02\xff"
     store.save(tok1)
     assert store.load() == tok1
     assert FileStore(_CustomPath(cp_path)).load() == tok1
 
-    # Verify exact deterministic wire framing: BFFS1 + u32 BE len + payload + u32 BE crc32.
+    # Verify exact deterministic wire framing: BAFS1 + u32 BE len + payload + u32 BE crc32.
     raw = cp_path.read_bytes()
-    expected_header = b"BFFS1" + struct.pack(">I", len(tok1))
+    expected_header = b"BAFS1" + struct.pack(">I", len(tok1))
     expected_crc = struct.pack(">I", zlib.crc32(expected_header + tok1) & 0xFFFFFFFF)
     assert raw == expected_header + tok1 + expected_crc
 
@@ -173,7 +173,7 @@ def test_file_store_corruption_detection(tmp_path: Path) -> None:
         store.load()
 
     # Zero-length header with matching CRC -> CheckpointError.
-    zero_hdr = b"BFFS1" + struct.pack(">I", 0)
+    zero_hdr = b"BAFS1" + struct.pack(">I", 0)
     cp_path.write_bytes(zero_hdr + struct.pack(">I", zlib.crc32(zero_hdr) & 0xFFFFFFFF))
     with pytest.raises(bf.CheckpointError):
         store.load()
@@ -382,8 +382,8 @@ def test_file_store_crash_before_replace_preserves_checkpoint_p02(tmp_path: Path
     crash_script = """
 import os
 import sys
-import binflow.checkpoint as cp_mod
-from binflow.checkpoint import FileStore
+import binarrow.checkpoint as cp_mod
+from binarrow.checkpoint import FileStore
 
 def crash_replace(src: object, dst: object) -> None:
     os._exit(77)
@@ -411,7 +411,7 @@ FileStore(sys.argv[1]).save(sys.argv[2].encode("ascii"))
     assert FileStore(cp_path).load() == tok1
 
     # Partial truncated .tmp file alongside valid file is also ignored cleanly.
-    (tmp_path / ".state.cp.truncated.tmp").write_bytes(b"BFFS1\x00\x00")
+    (tmp_path / ".state.cp.truncated.tmp").write_bytes(b"BAFS1\x00\x00")
     assert FileStore(cp_path).load() == tok1
 
     # Subsequent save succeeds and updates checkpoint atomically.
@@ -434,7 +434,7 @@ def test_sqlite_store_crash_uncommitted_write_preserves_checkpoint_p01_p02(
 import os
 import sqlite3
 import sys
-from binflow.checkpoint import SQLiteStore
+from binarrow.checkpoint import SQLiteStore
 
 orig_connect = sqlite3.connect
 
@@ -486,7 +486,7 @@ def test_sqlite_store_atomic_initial_schema_and_key_errors(tmp_path: Path) -> No
 import os
 import sqlite3
 import sys
-from binflow.checkpoint import SQLiteStore
+from binarrow.checkpoint import SQLiteStore
 
 orig_connect = sqlite3.connect
 

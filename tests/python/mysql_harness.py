@@ -13,14 +13,14 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Any
 
-import binflow as bf
-from binflow._sinks_reader import LogicalDDL, LogicalRecord
-from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import ParquetSink
+import binarrow as bf
+from binarrow._sinks_reader import LogicalDDL, LogicalRecord
+from binarrow.checkpoint import FileStore, SQLiteStore
+from binarrow.sinks import ParquetSink
 
 LIVE_MYSQL_IMAGES: tuple[str, ...] = (
-    (os.environ["BINFLOW_MYSQL_IMAGE"],)
-    if os.environ.get("BINFLOW_MYSQL_IMAGE")
+    (os.environ["BINARROW_MYSQL_IMAGE"],)
+    if os.environ.get("BINARROW_MYSQL_IMAGE")
     else ("mysql:8.0", "mysql:8.4")
 )
 
@@ -68,7 +68,7 @@ def _generate_tls_certs(cert_dir: pathlib.Path) -> tuple[pathlib.Path, pathlib.P
     commands = [
         [
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-            "-keyout", str(ca_key), "-out", str(ca_pem), "-subj", "/CN=BinflowPyCA",
+            "-keyout", str(ca_key), "-out", str(ca_pem), "-subj", "/CN=BinarrowPyCA",
         ],
         [
             "openssl", "req", "-newkey", "rsa:2048", "-nodes",
@@ -97,8 +97,8 @@ class DockerMySQL:
     def __init__(self, image: str, *, suffix: str = "py") -> None:
         self.image = image
         self.port = _pick_free_port()
-        self.container_name = f"binflow-{suffix}-{image.replace(':', '-')}-{os.getpid()}-{self.port}"
-        self._tmpdir = tempfile.TemporaryDirectory(prefix="binflow-mysql-certs-")
+        self.container_name = f"binarrow-{suffix}-{image.replace(':', '-')}-{os.getpid()}-{self.port}"
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="binarrow-mysql-certs-")
         cert_dir = pathlib.Path(self._tmpdir.name)
         os.chmod(cert_dir, 0o755)
         self.ca_pem, self.wrong_ca_pem = _generate_tls_certs(cert_dir)

@@ -5,11 +5,11 @@ import json
 import pathlib
 import tempfile
 
-import binflow as bf
+import binarrow as bf
 import oracle
 import pyarrow as pa
 import pytest
-from binflow import _native
+from binarrow import _native
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -107,7 +107,7 @@ def test_m1_vertical_slice_oracle_zero_copy_and_gc_lifetime(series: str) -> None
         }
 
 
-def test_m1_native_error_mapping_preserves_binflow_exception_types() -> None:
+def test_m1_native_error_mapping_preserves_binarrow_exception_types() -> None:
     fdir = _fixture_dir("mysql80")
 
     # Compressed event -> UnsupportedEvent.

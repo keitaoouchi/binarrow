@@ -6,11 +6,11 @@ import subprocess
 import sys
 import tempfile
 
-import binflow as bf
+import binarrow as bf
 import pytest
-from binflow import _native
-from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import ParquetSink
+from binarrow import _native
+from binarrow.checkpoint import FileStore, SQLiteStore
+from binarrow.sinks import ParquetSink
 
 
 def test_native_extension_loaded_from_product_package() -> None:
@@ -28,7 +28,7 @@ def test_public_exports_and_exception_hierarchy() -> None:
         bf.TransactionTooLarge,
         bf.BatchBudgetExceeded,
     ):
-        assert issubclass(exc_cls, bf.BinflowError)
+        assert issubclass(exc_cls, bf.BinarrowError)
     assert callable(SQLiteStore)
     assert callable(FileStore)
     assert callable(ParquetSink)
@@ -78,7 +78,11 @@ def test_file_position_and_batch_policy_validation() -> None:
 def test_product_package_mypy_strict_contract() -> None:
     repo_root = pathlib.Path(__file__).resolve().parents[2]
     handoff_readme = repo_root / "docs" / "binflow-handoff" / "api" / "README.md"
-    code = "\n".join(re.findall(r"```python\n(.*?)```", handoff_readme.read_text(), re.DOTALL))
+    code = (
+        "\n".join(re.findall(r"```python\n(.*?)```", handoff_readme.read_text(), re.DOTALL))
+        .replace("import binflow as bf", "import binarrow as bf")
+        .replace("from binflow.", "from binarrow.")
+    )
     bad = [
         "source.open(orders)",
         'source.open(orders, start="latest")',

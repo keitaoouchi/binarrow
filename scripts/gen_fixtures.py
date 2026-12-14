@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate reproducible MySQL 8.0 and 8.4 binlog fixtures for binflow.
+"""Generate reproducible MySQL 8.0 and 8.4 binlog fixtures for binarrow.
 
 Runs ephemeral Docker containers (`mysql:8.0` and `mysql:8.4`) with deterministic
 binlog settings, executes scenario SQL scripts separated by `FLUSH BINARY LOGS`,
@@ -28,7 +28,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_ROOT = REPO_ROOT / "tests" / "fixtures"
-ROOT_PASSWORD = "binflow_fixture_pw"
+ROOT_PASSWORD = "binarrow_fixture_pw"
 MAX_TOTAL_BINLOG_BYTES = 200 * 1024
 
 MYSQL_FLAGS: tuple[str, ...] = (
@@ -1541,7 +1541,7 @@ def write_sha256sums(target_dir: Path) -> None:
 
 def generate_for_target(spec: TargetSpec) -> dict[str, Any]:
     """Run ephemeral MySQL container for `spec`, generate fixtures, and validate outputs."""
-    container = f"binflow-b02-{spec.key}-{os.getpid()}"
+    container = f"binarrow-b02-{spec.key}-{os.getpid()}"
     target_dir = FIXTURES_ROOT / spec.key
     sql_dir = target_dir / "sql"
     binlog_dir = target_dir / "binlogs"

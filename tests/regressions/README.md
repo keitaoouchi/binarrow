@@ -1,13 +1,13 @@
 # B17 Regression Corpus
 
-Minimized binary regression artifacts deterministically replayed by `crates/binflow-mysql/tests/b17_regressions.rs`:
+Minimized binary regression artifacts deterministically replayed by `crates/binarrow-mysql/tests/b17_regressions.rs`:
 
 | File | Target | Guarded Invariant |
 |---|---|---|
 | `reg01_truncated_rows_varlen.bin` | `parse_table_map` + `decode_rows_into_builder` | Truncated `VARCHAR` varlen length inside `WRITE_ROWS_EVENT_V2` returns `InvalidEvent` without panic (`R01`). |
 | `reg02_compressed_payload_hdr.bin` | `AsyncBinlogTransport` | `TRANSACTION_PAYLOAD_EVENT` (type `40`) with 1 GiB declared header followed by 128 trailing payload bytes rejects `UnsupportedEvent` pre-decompression before reading trailing bytes (`bytes_read <= 24`, `peak_event_buffer_capacity == 0`) (`R02`). |
 | `reg03_oversized_event_hdr.bin` | `AsyncBinlogTransport` | Event declaring `event_size > max_event_bytes` followed by 128 trailing payload bytes rejects `UnsupportedEvent` pre-allocation before reading trailing bytes (`bytes_read <= 24`, `peak_event_buffer_capacity == 0`) (`R02`). |
-| `reg04_corrupt_token_v1.bin` | `TokenV1::decode_and_verify` | Real `BFC1`-magic `TokenV1` payload with corrupted CRC32/body fails with `CheckpointError` (`T03`). |
+| `reg04_corrupt_token_v1.bin` | `TokenV1::decode_and_verify` | Real `BAC1`-magic `TokenV1` payload with corrupted CRC32/body fails with `CheckpointError` (`T03`). |
 | `reg05_log_pos_zero_query.bin` | `BinlogFileReader` | Non-synthetic `QUERY_EVENT` carrying `log_pos == 0` fails with `InvalidEvent` (`R01`). |
 | `reg06_missing_xid_binlog.bin` | `BinlogFileReader` + `TransactionTracker` | Truncated transaction (`BEGIN + TABLE_MAP + WRITE_ROWS` without `XID_EVENT`) leaks 0 rows on `finish_eof()` (`R01`, `T01`). |
 | `reg07_lei24_neg_boundary.bin` | `DecodePlan` + `TransactionTracker` | Signed `MEDIUMINT` boundary values (`-8388608`, `-1`, `0`, `8388607`) decode with exact sign extension (`D01`). |

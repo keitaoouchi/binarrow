@@ -8,17 +8,17 @@ import sys
 import tempfile
 from typing import Any
 
-import binflow as bf
+import binarrow as bf
 import oracle
 import pytest
-from binflow._sinks_reader import (
+from binarrow._sinks_reader import (
     LogicalDDL,
     LogicalRecord,
     LogicalRow,
     reconstruct_logical_stream,
 )
-from binflow.checkpoint import FileStore, SQLiteStore
-from binflow.sinks import ParquetSink
+from binarrow.checkpoint import FileStore, SQLiteStore
+from binarrow.sinks import ParquetSink
 from mysql_harness import (
     LIVE_MYSQL_IMAGES,
     DockerMySQL,
@@ -232,7 +232,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
             tls_ca=str(db.ca_pem),
         )
 
-        with tempfile.TemporaryDirectory(prefix="binflow-m4-e2e-") as td:
+        with tempfile.TemporaryDirectory(prefix="binarrow-m4-e2e-") as td:
             root = pathlib.Path(td)
 
             # Mode A: Pipeline + ParquetSink + SQLiteStore

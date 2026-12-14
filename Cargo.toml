@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/binflow-core",
-    "crates/binflow-mysql",
-    "crates/binflow-python",
+    "crates/binarrow-core",
+    "crates/binarrow-mysql",
+    "crates/binarrow-python",
 ]
 
 [workspace.package]
@@ -12,7 +12,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "MySQL binlog CDC to Apache Arrow for Python"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/keitaoouchi/binflow"
+repository = "https://github.com/keitaoouchi/binarrow"
 
 [workspace.dependencies]
 arrow-array = { version = "60.2", features = ["ffi"] }
