@@ -1,9 +1,15 @@
 //! Pure Rust core for binflow: position, schema decoding, transaction tracking, and Arrow batch assembly.
 
+pub mod changeset;
 pub mod decode;
 pub mod error;
 pub mod event;
 pub mod position;
+
+pub use changeset::{
+    build_ddl_changeset, parse_query_event, parse_rotate_event, spans_schema, transactions_schema,
+    ChangeSetAssembler, CoreChangeSet, CoreDdl, CoreTableBatch, ParsedQueryEvent,
+};
 
 pub use decode::{
     compile_table_action, decode_rows_into_builder, parse_rows_event, parse_table_map, ColumnOp,
