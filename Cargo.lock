@@ -81,17 +81,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arrow-cmp"
-version = "60.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7e23e1092a61d7addfe57a69bf5cde7628b7b6685adea11731c19acdfd86695"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-schema",
-]
-
-[[package]]
 name = "arrow-data"
 version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -126,21 +115,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arrow-select"
-version = "60.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d6a571e56e54b485b9f2d1dac4c3c34edcaffaa2668a23a7204108b66ef163d"
-dependencies = [
- "ahash",
- "arrow-array",
- "arrow-buffer",
- "arrow-cmp",
- "arrow-data",
- "arrow-schema",
- "num-traits",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -160,7 +134,6 @@ dependencies = [
  "arrow-buffer",
  "arrow-data",
  "arrow-schema",
- "arrow-select",
  "crc32fast",
  "flate2",
  "mysql_common",
@@ -183,6 +156,7 @@ dependencies = [
  "proptest",
  "rustls",
  "rustls-pemfile",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",
