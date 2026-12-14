@@ -15,6 +15,7 @@ extension-module = ["pyo3/extension-module"]
 
 [dependencies]
 arrow-array.workspace = true
+arrow-data.workspace = true
 arrow-pyarrow.workspace = true
 arrow-schema.workspace = true
 binflow-core = { path = "../binflow-core" }

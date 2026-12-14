@@ -197,6 +197,7 @@ name = "binflow-python"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-data",
  "arrow-pyarrow",
  "arrow-schema",
  "binflow-core",

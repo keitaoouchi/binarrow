@@ -6,7 +6,7 @@ B03,M1,DONE,B00,core/position,位置、購読、型付きエラー、トーク�
 B04,M1,DONE,B02 B03,mysql/file,テスト用ファイル入力とイベント検証。ヘッダー、長さ、CRC、切断、圧縮拒否を検査。誤った位置からの暗黙スキップなし,R01 R02
 B05,M1,DONE,B04,core/decode,INT UNSIGNED、BLOB、NULLのTableMapから命令列を作成。実INSERTの出力と期待値が全行一致。主経路で行DTOを作らない,D01
 B06,M1,DONE,B05,core/changeset,BEGINからXIDまでを集約。ChangeSetの3種類のArrowデータ・トークンを生成し、XID欠落時に未確定分を公開しない,R01 T01
-B07,M1,TODO,B06,python/arrow,テスト限定入口で1コミットをPythonへ渡しoracle.unpackで照合。値・オフセットの共有、slice、GC、解放後の寿命を確認,F01
+B07,M1,DONE,B06,python/arrow,テスト限定入口で1コミットをPythonへ渡しoracle.unpackで照合。値・オフセットの共有、slice、GC、解放後の寿命を確認,F01
 B08,M2,TODO,B06,core/decode,整数各種、utf8mb4 VARCHAR、UPDATE・DELETE・主キー変更、列投影に対応。未対応型を明示拒否。全列版との比較を通す,D01 D02 T04
 B09,M2,TODO,B08,core/tracker,複数テーブル、DDL単独、table_id再使用、ROLLBACK、空進捗、ROTATEを処理。停止・再開後の論理列が一致,T01 T02 T03 T04
 B10,M2,TODO,B09,core/budget,容量を確保前に判定。単一巨大トランザクションと合算超過を区別。バッチ条件を変えた再送でID・順序が一致,R02 T01
