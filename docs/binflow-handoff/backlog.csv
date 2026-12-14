@@ -1,6 +1,6 @@
 ﻿id,milestone,status,requires,area,deliverable_and_acceptance,tests
 B00,M0,DONE,,workspace・CI,既存構成を確認しcore、mysql、pythonの3 crateとmaturinの最小構成を用意。依存固定、Rustビルド、Python import、契約テストを別ジョブで確認,基盤
-B01,M0,TODO,B00,mysql/transport,採用候補版の受信経路を追跡。確保前にイベント長を制限し、圧縮を展開前に拒否できることを計測。代替経路が必要なら判断記録とテストを残す,R02
+B01,M0,DONE,B00,mysql/transport,採用候補版の受信経路を追跡。確保前にイベント長を制限し、圧縮を展開前に拒否できることを計測。代替経路が必要なら判断記録とテストを残す,R02
 B02,M0,DONE,B00,tests/fixtures,8.0と8.4で合成SQLからログを再生成。設定、SQL、正準の期待列、SHA-256、位置を同梱。テストで時刻・UUIDに依存する値を分離,D01 T01
 B03,M1,DONE,B00,core/position,位置、購読、型付きエラー、トークンv1を定義。固定ベクトル、破損、世代・投影違いを確認。バッチ条件変更では同じtx_key,T03
 B04,M1,TODO,B02 B03,mysql/file,テスト用ファイル入力とイベント検証。ヘッダー、長さ、CRC、切断、圧縮拒否を検査。誤った位置からの暗黙スキップなし,R01 R02
