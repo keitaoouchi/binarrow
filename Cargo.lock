@@ -169,12 +169,15 @@ name = "binflow-python"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-data",
  "arrow-pyarrow",
  "arrow-schema",
  "binflow-core",
  "binflow-mysql",
+ "mysql_common",
  "pyo3",
+ "sha2",
  "tokio",
 ]
 

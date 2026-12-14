@@ -6,6 +6,7 @@ build-backend = "maturin"
 name = "binflow"
 version = "0.1.0"
 description = "MySQL binlog CDC to Apache Arrow for Python"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "pyarrow>=26.0.1",
@@ -20,3 +21,4 @@ features = ["extension-module"]
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
 pythonpath = []
+markers = ["live: requires Docker MySQL"]

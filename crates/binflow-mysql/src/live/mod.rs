@@ -4,7 +4,11 @@ mod dsn;
 mod protocol;
 mod tls;
 
-use std::{fmt, path::PathBuf, time::Duration};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use binflow_core::{
     event_type, parse_rotate_event, validate_binlog_filename, validate_non_empty_epoch,
@@ -106,14 +110,7 @@ impl LiveBinlogStream {
             }
         }
 
-        let dsn = ParsedDsn::parse(&config.dsn)?;
-        if config.tls_ca.is_some() && dsn.ssl_mode == SslMode::Disabled {
-            return Err(BinflowError::SourceError(
-                "cannot specify tls_ca together with ssl-mode=DISABLED".into(),
-            ));
-        }
-
-        let addr_label = dsn.display_addr();
+        let (dsn, addr_label) = parse_and_validate_dsn(&config.dsn, config.tls_ca.as_deref())?;
         timeout(
             connect_timeout,
             Self::connect_inner(config, &dsn, &addr_label, subscription, start),
@@ -124,13 +121,11 @@ impl LiveBinlogStream {
         })?
     }
 
-    async fn connect_inner(
-        config: &LiveConfig,
+    async fn connect_control(
+        tls_ca: Option<&Path>,
         dsn: &ParsedDsn,
         addr_label: &str,
-        subscription: &Subscription,
-        start: &LiveStart,
-    ) -> Result<Self, BinflowError> {
+    ) -> Result<ControlConn, BinflowError> {
         let tcp = TcpStream::connect((dsn.host.as_str(), dsn.port))
             .await
             .map_err(|err| {
@@ -143,19 +138,28 @@ impl LiveBinlogStream {
         let mut conn = ControlConn::new(MyStream::Plain(tcp));
         let hs = conn.read_initial_handshake().await?;
 
-        let use_tls = config.tls_ca.is_some() || dsn.ssl_mode == SslMode::RequireTls;
+        let use_tls = tls_ca.is_some() || dsn.ssl_mode == SslMode::RequireTls;
         if use_tls {
             if (hs.capabilities & CLIENT_SSL) == 0 {
                 return Err(BinflowError::SourceError(format!(
                     "MySQL server at {addr_label} does not support TLS (CLIENT_SSL missing)"
                 )));
             }
-            conn = conn
-                .upgrade_tls(&dsn.host, config.tls_ca.as_deref())
-                .await?;
+            conn = conn.upgrade_tls(&dsn.host, tls_ca).await?;
         }
 
         conn.authenticate(dsn, &hs, use_tls).await?;
+        Ok(conn)
+    }
+
+    async fn connect_inner(
+        config: &LiveConfig,
+        dsn: &ParsedDsn,
+        addr_label: &str,
+        subscription: &Subscription,
+        start: &LiveStart,
+    ) -> Result<Self, BinflowError> {
+        let mut conn = Self::connect_control(config.tls_ca.as_deref(), dsn, addr_label).await?;
 
         // Preflight 1: server_uuid, checksum, ROW format, FULL row image & metadata.
         let vars_rows = conn
@@ -432,6 +436,47 @@ fn check_global_var(name: &str, actual: Option<&str>, expected: &str) -> Result<
         )));
     }
     Ok(())
+}
+
+fn parse_and_validate_dsn(
+    dsn_raw: &str,
+    tls_ca: Option<&Path>,
+) -> Result<(ParsedDsn, String), BinflowError> {
+    let dsn = ParsedDsn::parse(dsn_raw)?;
+    if tls_ca.is_some() && dsn.ssl_mode == SslMode::Disabled {
+        return Err(BinflowError::SourceError(
+            "cannot specify tls_ca together with ssl-mode=DISABLED".into(),
+        ));
+    }
+    let addr_label = dsn.display_addr();
+    Ok((dsn, addr_label))
+}
+
+/// Internal persistent MySQL control-plane client for B18 benchmark harnesses.
+#[cfg(feature = "bench-control")]
+#[doc(hidden)]
+pub struct ControlSession {
+    conn: ControlConn,
+}
+
+#[cfg(feature = "bench-control")]
+impl ControlSession {
+    pub async fn connect(dsn_raw: &str, tls_ca: Option<PathBuf>) -> Result<Self, BinflowError> {
+        let (dsn, addr_label) = parse_and_validate_dsn(dsn_raw, tls_ca.as_deref())?;
+        let conn = timeout(
+            CONNECT_TIMEOUT,
+            LiveBinlogStream::connect_control(tls_ca.as_deref(), &dsn, &addr_label),
+        )
+        .await
+        .map_err(|_| {
+            BinflowError::SourceError(format!("timed out connecting to MySQL at {addr_label}"))
+        })??;
+        Ok(Self { conn })
+    }
+
+    pub async fn exec(&mut self, sql: &str) -> Result<(), BinflowError> {
+        self.conn.exec_simple_ok(sql).await
+    }
 }
 
 #[cfg(test)]

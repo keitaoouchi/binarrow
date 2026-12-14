@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 description.workspace = true
 
+[features]
+default = []
+bench-control = []
+
 [dependencies]
 binflow-core = { path = "../binflow-core" }
 bytes.workspace = true

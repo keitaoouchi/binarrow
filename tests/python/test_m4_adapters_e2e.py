@@ -21,7 +21,12 @@ from binflow._sinks_reader import (
 )
 from binflow.checkpoint import FileStore, SQLiteStore
 from binflow.sinks import ParquetSink
-from mysql_harness import DockerMySQL, collect_stream_until_marker, has_marker_row
+from mysql_harness import (
+    DockerMySQL,
+    LIVE_MYSQL_IMAGES,
+    collect_stream_until_marker,
+    run_pipeline_until_marker,
+)
 
 CRASH_WORKER = pathlib.Path(__file__).resolve().parent / "_b16_crash_worker.py"
 
@@ -82,36 +87,6 @@ def _setup_e2e_tables_and_workload(db: DockerMySQL) -> str:
         """
     )
     return start_file
-
-
-def _run_pipeline_until_marker(
-    *,
-    source: bf.MySQL,
-    subscription: bf.Subscription,
-    initial_start: bf.Start,
-    sink: ParquetSink,
-    checkpoint: SQLiteStore | FileStore,
-    policy: bf.BatchPolicy,
-    marker_id: int = 9999,
-) -> None:
-    holder: dict[str, bf.Pipeline] = {}
-
-    class StoppingSink:
-        def write(self, changes: bf.ChangeSet, /) -> None:
-            sink.write(changes)
-            if has_marker_row(changes, "orders", marker_id):
-                threading.Thread(target=holder["p"].stop, daemon=True).start()
-
-    pipe = bf.Pipeline(
-        source=source,
-        subscription=subscription,
-        initial_start=initial_start,
-        sink=StoppingSink(),
-        checkpoint=checkpoint,
-        policy=policy,
-    )
-    holder["p"] = pipe
-    pipe.run()
 
 
 def _run_manual_sqlite_repo(
@@ -242,7 +217,8 @@ def _normalize_records(recs: list[LogicalRecord]) -> list[tuple[Any, ...]]:
     return norm
 
 
-@pytest.mark.parametrize("image", ["mysql:8.0", "mysql:8.4"])
+@pytest.mark.live
+@pytest.mark.parametrize("image", LIVE_MYSQL_IMAGES)
 def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
     sub = bf.Subscription(tables={"shop.orders": None, "shop.order_items": None})
     policy_default = bf.BatchPolicy(target_rows=8, target_transactions=4, linger_ms=50)
@@ -262,7 +238,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
 
             # Mode A: Pipeline + ParquetSink + SQLiteStore
             dir_a = root / "parquet_a"
-            _run_pipeline_until_marker(
+            run_pipeline_until_marker(
                 source=src,
                 subscription=sub,
                 initial_start=bf.FilePosition(start_file, 4),
@@ -274,7 +250,7 @@ def test_m4_e2e_pipeline_parity_and_5_point_crash_matrix(image: str) -> None:
 
             # Mode B: Pipeline + ParquetSink + FileStore under different BatchPolicy
             dir_b = root / "parquet_b"
-            _run_pipeline_until_marker(
+            run_pipeline_until_marker(
                 source=src,
                 subscription=sub,
                 initial_start=bf.FilePosition(start_file, 4),

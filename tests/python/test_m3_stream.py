@@ -8,10 +8,11 @@ import pytest
 
 import oracle
 import binflow as bf
-from mysql_harness import DockerMySQL
+from mysql_harness import DockerMySQL, LIVE_MYSQL_IMAGES
 
 
-@pytest.mark.parametrize("image", ["mysql:8.0", "mysql:8.4"])
+@pytest.mark.live
+@pytest.mark.parametrize("image", LIVE_MYSQL_IMAGES)
 def test_m3_stream_live_tls_rotation_resume_17mib_and_concurrency(image: str) -> None:
     sub = bf.Subscription(tables={"shop.events": None})
 

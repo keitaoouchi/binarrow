@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod synth;
+
 use std::path::{Path, PathBuf};
 
 use arrow_array::{

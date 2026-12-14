@@ -1,14 +1,53 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 import pathlib
+import resource
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from types import TracebackType
+from typing import Any, TypeVar
 
 import binflow as bf
+from binflow._sinks_reader import LogicalDDL, LogicalRecord
+from binflow.checkpoint import FileStore, SQLiteStore
+from binflow.sinks import ParquetSink
+
+TState = TypeVar("TState")
+
+LIVE_MYSQL_IMAGES: tuple[str, ...] = (
+    (os.environ["BINFLOW_MYSQL_IMAGE"],)
+    if os.environ.get("BINFLOW_MYSQL_IMAGE")
+    else ("mysql:8.0", "mysql:8.4")
+)
+
+
+def peak_rss_bytes() -> int:
+    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return raw if sys.platform == "darwin" else raw * 1024
+
+
+def current_rss_bytes() -> int:
+    if sys.platform.startswith("linux"):
+        try:
+            pages = int(pathlib.Path("/proc/self/statm").read_text().split()[1])
+            return pages * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, IndexError, ValueError):
+            return peak_rss_bytes()
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(
+                ["ps", "-o", "rss=", "-p", str(os.getpid())], text=True
+            ).strip()
+            return int(out) * 1024
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return peak_rss_bytes()
+    return peak_rss_bytes()
 
 
 def _pick_free_port() -> int:
@@ -199,3 +238,54 @@ def collect_stream_until_marker(
             if has_marker_row(cs, table, marker_id):
                 break
     return collected
+
+
+def run_pipeline_until_marker(
+    *,
+    source: bf.MySQL,
+    subscription: bf.Subscription,
+    initial_start: bf.Start,
+    sink: ParquetSink,
+    checkpoint: SQLiteStore | FileStore,
+    policy: bf.BatchPolicy,
+    table: str = "orders",
+    marker_id: int = 9999,
+    on_write: Callable[[bf.ChangeSet], None] | None = None,
+) -> None:
+    holder: dict[str, bf.Pipeline] = {}
+
+    class StoppingSink:
+        def write(self, changes: bf.ChangeSet, /) -> None:
+            sink.write(changes)
+            if on_write is not None:
+                on_write(changes)
+            if has_marker_row(changes, table, marker_id):
+                threading.Thread(target=holder["p"].stop, daemon=True).start()
+
+    pipe = bf.Pipeline(
+        source=source,
+        subscription=subscription,
+        initial_start=initial_start,
+        sink=StoppingSink(),
+        checkpoint=checkpoint,
+        policy=policy,
+    )
+    holder["p"] = pipe
+    pipe.run()
+
+
+def apply_logical_rows_to_state(
+    records: list[LogicalRecord],
+    table: str,
+    state: dict[int, TState],
+    value_extractor: Callable[[dict[str, Any]], TState],
+) -> None:
+    for rec in records:
+        if isinstance(rec, LogicalDDL) or rec.table != table:
+            continue
+        if rec.op in (1, 2) and rec.after is not None:
+            if rec.op == 2 and rec.before is not None and rec.before["id"] != rec.after["id"]:
+                state.pop(int(rec.before["id"]), None)
+            state[int(rec.after["id"])] = value_extractor(rec.after)
+        elif rec.op == 3 and rec.before is not None:
+            state.pop(int(rec.before["id"]), None)

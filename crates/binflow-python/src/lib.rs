@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "bench")]
+mod bench;
 mod stream;
 
 use arrow_array::{Array, RecordBatch};
@@ -386,6 +388,16 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_test_read_file_with_addrs, m)?)?;
     m.add_function(wrap_pyfunction!(_test_read_files_tracker, m)?)?;
     m.add_function(wrap_pyfunction!(stream::_open_mysql_stream, m)?)?;
+    #[cfg(feature = "bench")]
+    {
+        m.add_class::<bench::BenchPreparedBatches>()?;
+        m.add_function(wrap_pyfunction!(bench::_bench_monotonic_ns, m)?)?;
+        m.add_function(wrap_pyfunction!(bench::_bench_decode_layer, m)?)?;
+        m.add_function(wrap_pyfunction!(bench::_bench_prepare_ffiboundary, m)?)?;
+        m.add_function(wrap_pyfunction!(bench::_bench_exec_sql, m)?)?;
+        m.add_function(wrap_pyfunction!(bench::_bench_continuous_insert_txs, m)?)?;
+        m.add_function(wrap_pyfunction!(bench::_bench_live_row_api_replay, m)?)?;
+    }
     Ok(())
 }
 

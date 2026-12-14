@@ -816,7 +816,7 @@ impl RowImageBuilder {
         self.nulls.append_non_null();
     }
 
-    pub fn finish(&mut self) -> StructArray {
+    pub fn finish(&mut self) -> Result<StructArray, BinflowError> {
         let arrays: Vec<ArrayRef> = self
             .cols
             .iter_mut()
@@ -824,9 +824,14 @@ impl RowImageBuilder {
             .collect();
         let nulls = self.nulls.finish();
         if arrays.is_empty() {
-            StructArray::new_empty_fields(nulls.as_ref().map_or(0, |n| n.len()), nulls)
+            Ok(StructArray::new_empty_fields(
+                nulls.as_ref().map_or(0, |n| n.len()),
+                nulls,
+            ))
         } else {
-            StructArray::new(self.fields.clone(), arrays, nulls)
+            StructArray::try_new(self.fields.clone(), arrays, nulls).map_err(|err| {
+                BinflowError::InvalidEvent(format!("failed to build RowImage StructArray: {err}"))
+            })
         }
     }
 
@@ -870,8 +875,8 @@ impl TableBatchBuilder {
     /// Consumes accumulated rows and builds a validated Arrow `RecordBatch`.
     pub fn finish(mut self) -> Result<RecordBatch, BinflowError> {
         let op_arr: ArrayRef = Arc::new(self.op.finish());
-        let before_arr: ArrayRef = Arc::new(self.before.finish());
-        let after_arr: ArrayRef = Arc::new(self.after.finish());
+        let before_arr: ArrayRef = Arc::new(self.before.finish()?);
+        let after_arr: ArrayRef = Arc::new(self.after.finish()?);
         RecordBatch::try_new(
             self.plan.batch_schema.clone(),
             vec![op_arr, before_arr, after_arr],
@@ -1068,16 +1073,27 @@ pub fn measure_rows_event_prealloc(
             let null_bitmap = cursor.take(null_bitmap_len, "row null bitmap")?;
             for (col_idx, op) in plan.wire_ops.iter().enumerate() {
                 let is_null = (null_bitmap[col_idx / 8] >> (col_idx % 8)) & 1 != 0;
-                if is_null {
-                    continue;
-                }
                 match op {
-                    ColumnOp::Decode { wire, .. } => {
+                    ColumnOp::Decode {
+                        target_idx, wire, ..
+                    } => {
+                        if is_null {
+                            if !plan.target_nullables[*target_idx] {
+                                return Err(BinflowError::InvalidEvent(format!(
+                                    "NULL value in row bitmap for non-nullable column {}.{}",
+                                    plan.table,
+                                    plan.row_fields[*target_idx].name()
+                                )));
+                            }
+                            continue;
+                        }
                         let var_len = advance_cell(&mut cursor, *wire)?;
                         projected_var_bytes = projected_var_bytes.saturating_add(var_len);
                     }
                     ColumnOp::Skip { wire } => {
-                        advance_cell(&mut cursor, *wire)?;
+                        if !is_null {
+                            advance_cell(&mut cursor, *wire)?;
+                        }
                     }
                 }
             }
@@ -1176,11 +1192,16 @@ fn decode_one_row_image(
             ColumnOp::Decode {
                 target_idx, wire, ..
             } => {
-                let col_builder = &mut image_builder.cols[*target_idx];
                 if is_null {
-                    col_builder.append_null();
+                    if !image_builder.nullables[*target_idx] {
+                        return Err(BinflowError::InvalidEvent(format!(
+                            "NULL value in row bitmap for non-nullable column {}",
+                            image_builder.fields[*target_idx].name()
+                        )));
+                    }
+                    image_builder.cols[*target_idx].append_null();
                 } else {
-                    decode_cell(cursor, *wire, col_builder)?;
+                    decode_cell(cursor, *wire, &mut image_builder.cols[*target_idx])?;
                 }
             }
             ColumnOp::Skip { wire } => {
