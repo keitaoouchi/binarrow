@@ -14,8 +14,8 @@ B11,M3,DONE,B01 B04 B10,mysql/live,実レプリケーション接続、証明書
 B12,M3,DONE,B07 B11,python/stream,公開MySQL.open、同期Iterator、ワーカー終了、タイマー、GIL解放。並行nextを拒否し待機中closeで終了,F01 F02 L01
 B13,M4,DONE,B03,python/checkpoint,SQLiteStoreとFileStore。未保存、同値再保存、破損、置換中停止を確認。単一ライター条件を明記,P01 P02
 B14,M4,DONE,B07,python/sinks,ParquetSinkでテーブル別データ・spans・transactions・DDLを復元。マニフェスト公開前の部分出力は不可視,P02
-B15,M4,TODO,B07 B13,python/pipeline,テスト入力でload、write、saveの順序を検証。各例外とstopを注入し、失敗後の先読み・自動保存なし,P01 F02
-B16,M4,TODO,B12 B14 B15,tests/e2e,両DBで同梱Pipelineと手書きループを比較。停止5地点、保存応答喪失、再バッチング、独自Sinkの冪等性を検証,P01 P02 L01
+B15,M4,DONE,B07 B13,python/pipeline,テスト入力でload、write、saveの順序を検証。各例外とstopを注入し、失敗後の先読み・自動保存なし,P01 F02
+B16,M4,DONE,B12 B14 B15,tests/e2e,両DBで同梱Pipelineと手書きループを比較。停止5地点、保存応答喪失、再バッチング、独自Sinkの冪等性を検証,P01 P02 L01
 B17,M5,TODO,B10,tests/property,Rust生成テスト、オフラインFuzzing、最小再現入力の回帰化。PR短時間・夜間長時間を分離。異常終了やハングなし,R01 R02 D01 T04
 B18,M5,TODO,B16,benchmarks,W1〜W6を各層で実施。同一出力を確認し、環境・生データ・p99・ピークRSSを保存。初回はベースライン作成,W1 W2 W3 W4 W5 W6
 B19,M5,TODO,B17 B18,packaging・QA,クリーン環境のwheelから型とREADMEの実動を検証。実DBの全試験、長時間負荷、未対応範囲と公開前の残件を記録,F01 F02 L01
