@@ -13,14 +13,13 @@ use std::{
     task::{Context, Poll},
 };
 
-use binflow_core::BinflowError;
+use binflow_core::{BinflowError, BinlogHeader, BINLOG_HEADER_LEN};
 use tokio::io::{AsyncRead, ReadBuf};
+
+use crate::header::validate_header_before_alloc;
 
 /// Length of a MySQL physical wire packet header (`[u24 LE payload_len, u8 seq_id]`).
 pub const MYSQL_PACKET_HEADER_LEN: usize = 4;
-
-/// Length of a MySQL binlog v4 event header.
-pub const BINLOG_HEADER_LEN: usize = 19;
 
 /// Maximum payload length of a single MySQL physical wire packet (`0x00FF_FFFF` = 16 MiB - 1).
 pub const MYSQL_MAX_PACKET_LEN: usize = 0x00FF_FFFF;
@@ -31,39 +30,11 @@ pub const DEFAULT_MAX_EVENT_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of bytes reserved per incremental event buffer growth step (`64 KiB`).
 pub const BUFFER_RESERVE_STEP_BYTES: usize = 65_536;
 
-/// Raw binlog event type code for `TRANSACTION_PAYLOAD_EVENT` (`0x28` = 40).
-pub const TRANSACTION_PAYLOAD_EVENT_TYPE: u8 = 40;
-
 const MYSQL_STATUS_OK_BINLOG: u8 = 0x00;
 const MYSQL_STATUS_EOF: u8 = 0xfe;
 const MYSQL_STATUS_ERR: u8 = 0xff;
 const MAX_EOF_PACKET_LEN: usize = 7;
 const MAX_ERR_CAPTURE_BYTES: usize = 2048;
-
-/// Parsed 19-byte MySQL binlog v4 common header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BinlogHeader {
-    pub timestamp: u32,
-    pub event_type: u8,
-    pub server_id: u32,
-    pub event_size: u32,
-    pub log_pos: u32,
-    pub flags: u16,
-}
-
-impl BinlogHeader {
-    /// Parses a 19-byte little-endian binlog v4 header from a stack slice.
-    pub fn from_bytes(buf: &[u8; BINLOG_HEADER_LEN]) -> Self {
-        Self {
-            timestamp: u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]),
-            event_type: buf[4],
-            server_id: u32::from_le_bytes([buf[5], buf[6], buf[7], buf[8]]),
-            event_size: u32::from_le_bytes([buf[9], buf[10], buf[11], buf[12]]),
-            log_pos: u32::from_le_bytes([buf[13], buf[14], buf[15], buf[16]]),
-            flags: u16::from_le_bytes([buf[17], buf[18]]),
-        }
-    }
-}
 
 /// Reassembled raw binlog event frame (`[19-byte v4 header + body + trailing CRC32 if present]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -498,38 +469,15 @@ impl FrameDecoder {
                                 .try_into()
                                 .expect("slice length is fixed at 19 bytes");
                             let header = BinlogHeader::from_bytes(hdr_bytes);
-
-                            if header.event_type == TRANSACTION_PAYLOAD_EVENT_TYPE {
-                                self.state = DecodeState::Failed;
-                                return Poll::Ready(Err(BinflowError::UnsupportedEvent(
-                                    "TRANSACTION_PAYLOAD_EVENT (type 40, compressed transaction payload) is unsupported"
-                                        .into(),
-                                )));
-                            }
-
-                            if header.event_size < BINLOG_HEADER_LEN as u32 {
-                                self.state = DecodeState::Failed;
-                                return Poll::Ready(Err(BinflowError::InvalidEvent(format!(
-                                    "binlog event_size {} is smaller than {BINLOG_HEADER_LEN}-byte v4 header",
-                                    header.event_size
-                                ))));
-                            }
-
-                            let event_size = match usize::try_from(header.event_size) {
-                                Ok(sz) if sz <= self.max_event_bytes => sz,
-                                Ok(sz) => {
+                            let event_size = match validate_header_before_alloc(
+                                &header,
+                                self.max_event_bytes,
+                                BINLOG_HEADER_LEN,
+                            ) {
+                                Ok(sz) => sz,
+                                Err(err) => {
                                     self.state = DecodeState::Failed;
-                                    return Poll::Ready(Err(BinflowError::oversized_event(
-                                        sz,
-                                        self.max_event_bytes,
-                                    )));
-                                }
-                                Err(_) => {
-                                    self.state = DecodeState::Failed;
-                                    return Poll::Ready(Err(BinflowError::oversized_event(
-                                        usize::MAX,
-                                        self.max_event_bytes,
-                                    )));
+                                    return Poll::Ready(Err(err));
                                 }
                             };
 

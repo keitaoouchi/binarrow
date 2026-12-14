@@ -1,9 +1,14 @@
 //! Pure Rust core for binflow: position, schema decoding, transaction tracking, and Arrow batch assembly.
 
 pub mod error;
+pub mod event;
 pub mod position;
 
 pub use error::BinflowError;
+pub use event::{
+    event_type, BinlogHeader, VerifiedEvent, BINLOG_CRC32_LEN, BINLOG_FILE_MAGIC,
+    BINLOG_HEADER_LEN, LOG_EVENT_BINLOG_IN_USE_F, TRANSACTION_PAYLOAD_EVENT_TYPE,
+};
 pub use position::{
     BoundaryKind, ColumnSelection, FilePosition, PhysicalPosition, Subscription, TokenV1,
     BINLOG_START_POSITION,
