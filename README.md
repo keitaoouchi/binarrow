@@ -1,18 +1,20 @@
-# binarrow (`0.1.0` / `v0.1rc1`)
+# binarrow
 
-Synchronous MySQL 8.0 / 8.4 binary log CDC engine written in Rust, delivering committed transactions to Python as Apache Arrow `RecordBatch`es via the Arrow C Data Interface alongside single-consumer durability adapters (`Pipeline`, `SQLiteStore`, `FileStore`, `ParquetSink`).
+`binarrow` is a synchronous MySQL `8.0` and `8.4` binary log CDC engine written in Rust. It decodes committed transactions into Apache Arrow `RecordBatch` buffers for Python using the Arrow C Data Interface, and provides single-consumer durability helpers (`Pipeline`, `SQLiteStore`, `FileStore`, `ParquetSink`).
 
 ## Requirements
 
 - **Python**: CPython 3.12+ with `pyarrow >= 26.0.1`
-- **MySQL**: `8.0` or `8.4` (`caching_sha2_password`, InnoDB) with required global configuration:
+- **MySQL**: `8.0` or `8.4` (`caching_sha2_password`, InnoDB) with required global settings:
   - `binlog_format = ROW`
   - `binlog_row_image = FULL`
   - `binlog_row_metadata = FULL`
   - `binlog_checksum = CRC32`
-- **Replication grants** on the replication user: `REPLICATION SLAVE, REPLICATION CLIENT, SELECT` (on replicated tables).
+- **Replication grants**: `REPLICATION SLAVE, REPLICATION CLIENT` on `*.*`, plus `SELECT` on replicated tables.
 
 ## Installation
+
+Install from PyPI:
 
 ```bash
 pip install binarrow
@@ -25,13 +27,16 @@ maturin build --release --out dist
 pip install dist/binarrow-*.whl
 ```
 
-## Quickstart 1: Managed `Pipeline` with `ParquetSink` & `SQLiteStore`
+## Quickstart 1: managed `Pipeline` with `ParquetSink` and `SQLiteStore`
 
 `Pipeline` strictly serializes execution on each committed `ChangeSet`:
 `checkpoint.load() -> source.open() -> (next(stream) -> sink.write(cs) -> checkpoint.save(cs.next_checkpoint))* -> stream.close()`.
 
 ```python
+from __future__ import annotations
+
 import threading
+
 import binarrow as ba
 from binarrow.checkpoint import SQLiteStore
 from binarrow.sinks import ParquetSink
@@ -41,7 +46,7 @@ source = ba.MySQL(
     dsn="mysql://repl:secret_pw_99@localhost:3306",
     server_id=1001,
     log_epoch="prod-cluster-v1",
-    tls_ca="/path/to/ca.pem",  # omit only when using Mozilla WebPKI public CAs
+    tls_ca="/path/to/ca.pem",  # Omit only when verifying against bundled Mozilla WebPKI roots.
 )
 policy = ba.BatchPolicy(target_rows=8192, target_transactions=1024, linger_ms=100)
 
@@ -61,19 +66,13 @@ timer.start()
 pipe.run()
 ```
 
-### Delivery & Checkpoint Semantics
+## Quickstart 2: manual transactional loop with `MySQL.open`
 
-- **At-least-once across restarts**: `ParquetSink` writes isolated `attempts/<seq>_<id>/` directories and publishes atomically via `manifest.json` before `checkpoint.save(...)`. If a crash occurs after `sink.write()` and before `checkpoint.save()` completes, restarting re-delivers from the last saved token.
-- **Deterministic deduplication keys**:
-  - Data rows: `(tx_key, tx_row_ordinal)` within a subscription (`tx_key` is invariant under `BatchPolicy` re-batching).
-  - Standalone `DDL`: `(filename, end_position)`.
-- **Single-writer rule**: `SQLiteStore`, `FileStore`, and `ParquetSink` all assume **at most one writer process/instance** at a time for a given target path / `(path, key)`. Multi-writer leader election/fencing is outside the library boundary.
-
-## Quickstart 2: Manual Transactional Loop (`MySQL.open`)
-
-For downstream transactional databases where data and checkpoint offsets commit together atomically, iterate `MySQL.open(...)` directly:
+For downstream transactional databases where rows and checkpoints commit together atomically, iterate `MySQL.open(...)` directly:
 
 ```python
+from __future__ import annotations
+
 import binarrow as ba
 from binarrow.checkpoint import FileStore
 
@@ -85,46 +84,47 @@ src = ba.MySQL(
     tls_ca="/path/to/ca.pem",
 )
 cp = FileStore("./orders.cp")
-start: ba.Start = cp.load() or ba.FilePosition("mysql-bin.000001", 4)
+loaded = cp.load()
+start: ba.Start = loaded if loaded is not None else ba.FilePosition("mysql-bin.000001", 4)
 
 with src.open(sub, start=start, policy=ba.BatchPolicy(linger_ms=50)) as stream:
     for changes in stream:
         if changes.ddl is not None:
-            # Standalone DDL event (batches, transactions, spans are empty)
             print("DDL:", changes.ddl.database, changes.ddl.filename, changes.ddl.end_position)
         else:
-            for batch in changes.batches:
-                # Arrow RecordBatch with columns: op (uint8), before (struct), after (struct)
-                print(batch.database, batch.table, batch.data.num_rows)
+            tx_rows = changes.transactions.to_pylist()
+            span_rows = changes.spans.to_pylist()
+            for tx in tx_rows:
+                first_span = int(tx["first_span"])
+                span_count = int(tx["span_count"])
+                for span in span_rows[first_span : first_span + span_count]:
+                    batch = changes.batches[int(span["batch_id"])]
+                    row_slice = batch.data.slice(int(span["offset"]), int(span["length"]))
+                    print(batch.database, batch.table, row_slice.num_rows)
         cp.save(changes.next_checkpoint)
 ```
 
-## TLS Notes
+## Supported column types at a glance
 
-- Passing `tls_ca="/path/to/ca.pem"` verifies certificates against that PEM root bundle and enforces certificate hostname/IP SAN matching via `rustls` (`ring` crypto provider).
-- Passing `tls_ca=None` (default) verifies public server certificates against bundled Mozilla WebPKI roots (`webpki-roots`), **not** local operating-system keychains. Supply `tls_ca` explicitly when connecting to servers with private or self-signed CAs.
-- Use `?ssl-mode=DISABLED` in `dsn` only on trusted loopback development setups; `tls_ca` cannot be combined with `ssl-mode=DISABLED`.
+| MySQL type | Arrow type | Notes |
+|---|---|---|
+| `TINYINT`, `SMALLINT`, `MEDIUMINT`, `INT`, `BIGINT` (signed and unsigned) | `int8`..`int64` / `uint8`..`uint64` | `TINYINT(1)` maps to `int8`; `MEDIUMINT` widens to 32-bit |
+| `CHAR`, `VARCHAR`, `TINYTEXT`, `TEXT`, `MEDIUMTEXT`, `LONGTEXT` (`utf8mb4`) | `utf8` (`pa.string()`) | UTF-8 validated; invalid UTF-8 raises `InvalidEvent` |
+| `BINARY`, `VARBINARY`, `TINYBLOB`, `BLOB`, `MEDIUMBLOB`, `LONGBLOB` | `binary` (`pa.binary()`) | Raw bytes; also covers `CHARACTER SET binary` text columns |
 
-## Supported Types & v0.1 Scope
+All unsupported types raise `UnsupportedEvent` instead of converting lossily. See the [MySQL types and Arrow schemas](https://github.com/keitaoouchi/binarrow/blob/main/docs/types-and-schema.md) reference for full wire rules, two-level `op`/`before`/`after` nullability, and the three-case projection table (`DECIMAL`, `ENUM`, `SET` vs skippable types).
 
-- **Supported Column Types**:
-  - `TINYINT` (`int8`/`uint8` — `TINYINT(1)` is never coerced to `bool`), `SMALLINT` (`int16`/`uint16`), `MEDIUMINT` (`int32`/`uint32`), `INT` (`int32`/`uint32`), `BIGINT` (`int64`/`uint64`)
-  - `VARCHAR`, `CHAR`, `TINYTEXT`, `TEXT`, `MEDIUMTEXT`, `LONGTEXT` with `utf8mb4` collation (`utf8`)
-  - `VARBINARY`, `BINARY`, `TINYBLOB`, `BLOB`, `MEDIUMBLOB`, `LONGBLOB` (`binary`)
-- **Explicitly Unsupported in v0.1** (raise typed `BinarrowError` subclasses rather than silently misdecoding):
-  - `DECIMAL`, `ENUM`, `SET` always raise `UnsupportedEvent` on subscribed tables; `FLOAT`/`DOUBLE`, temporal (`DATE`, `TIME`, `DATETIME`, `TIMESTAMP`, `YEAR`), `BIT`, `JSON`, `GEOMETRY`, `VECTOR`, and non-`utf8mb4` non-binary strings raise `UnsupportedEvent` when included in a subscription (they can be skipped only if omitted under column projection)
-  - `PARTIAL_UPDATE_ROWS_EVENT` and `MINIMAL` row images raise `UnsupportedEvent`
-  - `TRANSACTION_PAYLOAD_EVENT` compressed binlog payloads (`binlog_transaction_compression=ON`) raise `UnsupportedEvent` pre-decompression
-  - `XA` prepared/external transactions (`XA_PREPARE_LOG_EVENT`) raise `UnsupportedEvent`
-  - Schema/position/budget violations raise `SchemaMismatch`, `CheckpointError`, `InvalidEvent`, `TransactionTooLarge`, `BatchBudgetExceeded`, or `SourceError`
-  - `GTID`-set failover resume (reading from a GTID-enabled MySQL server by `(file, position)` works; multi-host GTID-set resume is post-v0.1)
-  - `asyncio` API, cloud object-store sinks, initial table snapshot, and automatic checkpoint migration across schema changes
+## Documentation
+
+- [MySQL types and Arrow schemas](https://github.com/keitaoouchi/binarrow/blob/main/docs/types-and-schema.md): complete SQL-to-Arrow mapping, unsupported type matrix, projection rules, `ChangeSet` schemas, and byte budgets.
+- [Python API and operations](https://github.com/keitaoouchi/binarrow/blob/main/docs/api-and-operations.md): DSN and TLS setup, `BatchPolicy`, custom `Sink` / `CheckpointStore` adapters, `ParquetSink` layout, and exception recovery.
+- [Benchmark baseline](https://github.com/keitaoouchi/binarrow/blob/main/benchmarks/results/README.md): Apple M4 Pro decode throughput, FFI overhead, live MySQL replay latency, and `perf_gate.py` paired statistical comparisons.
 
 ## License
 
 Dual-licensed under either of:
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT License ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/keitaoouchi/binarrow/blob/main/LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](https://github.com/keitaoouchi/binarrow/blob/main/LICENSE-MIT))
 
 at your option.

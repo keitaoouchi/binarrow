@@ -14,7 +14,7 @@ from binarrow.sinks import ParquetSink
 
 
 def test_native_extension_loaded_from_product_package() -> None:
-    assert "docs/binflow-handoff" not in str(bf.__file__)
+    assert bf.__file__ is not None
     assert _native._native_version() == "0.1.0"
 
 
@@ -76,13 +76,101 @@ def test_file_position_and_batch_policy_validation() -> None:
 
 
 def test_product_package_mypy_strict_contract() -> None:
-    repo_root = pathlib.Path(__file__).resolve().parents[2]
-    handoff_readme = repo_root / "docs" / "binflow-handoff" / "api" / "README.md"
-    code = (
-        "\n".join(re.findall(r"```python\n(.*?)```", handoff_readme.read_text(), re.DOTALL))
-        .replace("import binflow as bf", "import binarrow as bf")
-        .replace("from binflow.", "from binarrow.")
-    )
+    code = '''from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import Protocol
+
+import binarrow as bf
+from binarrow.checkpoint import FileStore, SQLiteStore
+from binarrow.sinks import ParquetSink
+
+source = bf.MySQL(
+    dsn=os.environ["MYSQL_DSN"],
+    server_id=431,
+    log_epoch="shop-prod-01",
+    tls_ca=None,
+)
+orders = bf.Subscription(tables={
+    "shop.orders": ["id", "status"],
+    "shop.items": None,
+})
+first = bf.FilePosition("bin.000042", 4)
+policy = bf.BatchPolicy(target_rows=4096, linger_ms=50)
+
+pipeline = bf.Pipeline(
+    source=source,
+    subscription=orders,
+    initial_start=first,
+    sink=ParquetSink("./history/orders-v1"),
+    checkpoint=SQLiteStore("./state.db", key="orders-v1"),
+    policy=policy,
+)
+pipeline.stop()
+
+class ExistingWriter:
+    def __init__(self, persist: Callable[[bf.ChangeSet], None]) -> None:
+        self.persist = persist
+
+    def write(self, batch: bf.ChangeSet) -> None:
+        self.persist(batch)
+
+def run_custom(writer: ExistingWriter, store: bf.CheckpointStore) -> None:
+    bf.Pipeline(
+        source=source,
+        subscription=orders,
+        initial_start=first,
+        sink=writer,
+        checkpoint=store,
+    ).run()
+
+class Transaction(Protocol):
+    def apply(self, changes: bf.ChangeSet) -> None: ...
+    def save_position(self, token: bytes) -> None: ...
+
+class Repository(Protocol):
+    def load_position(self) -> bytes | None: ...
+    def transaction(self) -> AbstractContextManager[Transaction]: ...
+
+def consume(repo: Repository) -> None:
+    saved = repo.load_position()
+    start: bf.Start = first if saved is None else saved
+    with source.open(orders, start=start, policy=policy) as stream:
+        for changes in stream:
+            if changes.ddl is not None:
+                _ddl_pos: tuple[str, int] = (changes.ddl.filename, changes.ddl.end_position)
+                _ = _ddl_pos
+            else:
+                _tx_rows: int = changes.transactions.num_rows
+                _ = _tx_rows
+                for batch in changes.batches:
+                    _pk: tuple[str, ...] = batch.primary_key
+                    _ = _pk
+            with repo.transaction() as tx:
+                tx.apply(changes)
+                tx.save_position(changes.next_checkpoint)
+
+file_store = FileStore("./orders.cp")
+_saved_tok: bytes | None = file_store.load()
+if _saved_tok is not None:
+    file_store.save(_saved_tok)
+
+try:
+    pipeline.run()
+except (
+    bf.SourceError,
+    bf.CheckpointError,
+    bf.SchemaMismatch,
+    bf.UnsupportedEvent,
+    bf.InvalidEvent,
+    bf.TransactionTooLarge,
+    bf.BatchBudgetExceeded,
+) as exc:
+    _err: bf.BinarrowError = exc
+    _ = _err
+'''
     bad = [
         "source.open(orders)",
         'source.open(orders, start="latest")',
@@ -90,7 +178,7 @@ def test_product_package_mypy_strict_contract() -> None:
         'bf.Subscription(tables={"shop.orders": "id"})',
         'bf.MySQL(dsn="dummy", server_id=1)',
         (
-            'pipeline = bf.Pipeline(source=source, subscription=orders, '
+            'bad_pipe = bf.Pipeline(source=source, subscription=orders, '
             'initial_start=first, sink=object(), checkpoint=SQLiteStore("x", key="k"))'
         ),
         'SQLiteStore("x", key="k").save(None)',
@@ -121,3 +209,29 @@ def test_product_package_mypy_strict_contract() -> None:
         expected_lines = set(range(code.count("\n") + 2, code.count("\n") + 2 + len(bad)))
         assert res_bad.returncode == 1
         assert set(lines) == expected_lines, res_bad.stdout
+
+
+def test_documentation_python_snippets_mypy_strict() -> None:
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    doc_paths = [
+        repo_root / "README.md",
+        repo_root / "docs" / "types-and-schema.md",
+        repo_root / "docs" / "api-and-operations.md",
+    ]
+    checked = 0
+    with tempfile.TemporaryDirectory() as td:
+        for doc_path in doc_paths:
+            snippets = re.findall(r"```python\n(.*?)```", doc_path.read_text(encoding="utf-8"), re.DOTALL)
+            for idx, snippet in enumerate(snippets):
+                target = pathlib.Path(td) / f"{doc_path.stem}_{idx}.py"
+                target.write_text(snippet, encoding="utf-8")
+                res = subprocess.run(
+                    [sys.executable, "-m", "mypy", "--strict", "--no-pretty", str(target)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    cwd=td,
+                )
+                assert res.returncode == 0, f"{doc_path.name} snippet {idx}:\n{res.stdout}{res.stderr}"
+                checked += 1
+    assert checked >= 4

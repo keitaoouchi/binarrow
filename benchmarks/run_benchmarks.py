@@ -24,7 +24,7 @@ from binarrow.checkpoint import SQLiteStore
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "benchmarks" / "results"
-PERF_GATE_PY = REPO_ROOT / "docs" / "binflow-handoff" / "validation" / "perf_gate.py"
+PERF_GATE_PY = REPO_ROOT / "benchmarks" / "perf_gate.py"
 
 sys.path.insert(0, str(REPO_ROOT / "tests" / "python"))
 from mysql_harness import DockerMySQL, peak_rss_bytes  # noqa: E402
@@ -746,7 +746,7 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
     w = l1["workloads"]
 
     lines = [
-        "# Binarrow v0.1 Benchmark Baseline (`B18`)",
+        "# Binarrow v0.1 Benchmark Baseline",
         "",
         f"- **Timestamp (UTC)**: `{env['timestamp_utc']}`",
         f"- **Git Commit**: `{env['git_rev']}`",
@@ -754,19 +754,19 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
         f"- **Versions & Flags**: Python `{env['python_version'].split()[0]}`, PyArrow `{env['pyarrow_version']}`, binarrow `{env['binarrow_version']}`, build `{env['rust_profile']}`",
         "- **Live MySQL Tuning (`W3/W6/L3/L4`)**: Docker `mysql:8.0` with `innodb_flush_log_at_trx_commit=2`, `sync_binlog=0`, `binlog_format=ROW`, `binlog_row_image=FULL`, `binlog_row_metadata=FULL`, `binlog_checksum=CRC32` over TLS.",
         "",
-        "> **Baseline Note**: This is the initial benchmark baseline for `binarrow` v0.1 (`IMPLEMENTATION_PLAN.md` §4.4). No prior baseline release existed; self-consistency (`w1_aa_stability.csv`) and architectural path comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are validated with `perf_gate.py`.",
+        "Self-consistency (`w1_aa_stability.csv`) and architectural comparisons (`Row API DTO` vs `Direct Arrow`, `100-col Full+Select` vs `Direct 2-col Projection`) are checked with [benchmarks/perf_gate.py](../perf_gate.py).",
         "",
-        "## Benchmark Checklist Summary (`benchmark-checklist`)",
+        "## Measurement methodology",
         "",
-        f"1. **Limiter**: Layer 1 `W1` direct decode (`{w['W1']['direct']['output_mib_per_sec']:.1f} MiB/s` output, `{w['W1']['direct']['rows_per_sec']:,.0f} rows/s`) is single-core CPU-bound on Arrow `StructBuilder` / buffer copies; `row_api` (`{w['W1']['row_api']['output_mib_per_sec']:.1f} MiB/s`) is limited by per-row `Vec<DtoCell>` + `Vec<u8>` heap allocations. Layer 4 live continuous delivery (`{l4['pipeline']['tx_per_sec']:,.0f} tx/s`) is limited by single-socket loopback TLS commit RTT + batch accumulation (`linger_ms=5`, `target_transactions=64`) and SQLite `DELETE/FULL` commit sync.",
-        "2. **Tuning**: Extension compiled with `--release`; Python `Stream`/`Pipeline` tuned at `target_transactions=64, linger_ms=5`; live MySQL explicitly tuned with `sync_binlog=0` / `innodb_flush_log_at_trx_commit=2` (recorded above).",
-        "3. **Limits / Arithmetic**: Verified `output_bytes`, `input_bytes`, row counts, and SHA-256 parity across all workloads cleanly within physical core & loopback memory bandwidth.",
-        "4. **Errors & Correctness**: `0` errors across every measured trial; canonical `logical_sha256` verified byte-identical outside timed sections across `direct`, `direct_full_then_select`, and `row_api`.",
-        "5. **Repeatability**: All `perf_gate.py` CSVs collected 3 warmups + 15 interleaved `(A, B)` pairs alternating order (`base` vs `candidate`), reporting exact median & 96.5% binomial CI ratios (`ratios[3], ratios[7], ratios[11]`).",
-        "6. **End-to-End Share**: Layer 1-4 measured separately; Arrow C Data Interface boundary export (Layer 2) takes microseconds/sub-millisecond on warm Rust `CoreChangeSet`s, a small fraction of end-to-end live MySQL replication delivery + checkpoint save.",
-        "7. **Work Happened**: Every timed region forces complete row decoding into Arrow arrays, materializes C-Data `ChangeSet`s validated & summed in Python, or writes/delivers/saves all 10,000 committed MySQL rows.",
+        f"1. **Limiter**: Layer 1 `W1` direct decode (`{w['W1']['direct']['output_mib_per_sec']:.1f} MiB/s` output, `{w['W1']['direct']['rows_per_sec']:,.0f} rows/s`) is single-core CPU-bound on Arrow `StructBuilder` and buffer copies; `row_api` (`{w['W1']['row_api']['output_mib_per_sec']:.1f} MiB/s`) is limited by per-row `Vec<DtoCell>` and `Vec<u8>` heap allocations. Layer 4 live continuous delivery (`{l4['pipeline']['tx_per_sec']:,.0f} tx/s`) is limited by single-socket loopback TLS commit round trips, batch accumulation (`linger_ms=5`, `target_transactions=64`), and SQLite commit syncs.",
+        "2. **Tuning**: Extension compiled with `--release`; Python `Stream` and `Pipeline` configured with `target_transactions=64, linger_ms=5`; live MySQL configured with `sync_binlog=0` and `innodb_flush_log_at_trx_commit=2`.",
+        "3. **Limits and arithmetic**: Output bytes, input bytes, row counts, and SHA-256 parity were checked across every workload.",
+        "4. **Errors and correctness**: Zero errors across all measured trials; canonical `logical_sha256` matched identically outside timed sections across `direct`, `direct_full_then_select`, and `row_api`.",
+        "5. **Repeatability**: Each CSV collected 3 warmups and 15 interleaved `(base, candidate)` pairs alternating order, reporting exact median and 96.5% binomial confidence interval ratios (`ratios[3], ratios[7], ratios[11]`).",
+        "6. **End-to-end share**: Layer 1 through Layer 4 were measured separately. Arrow C Data Interface export (Layer 2) takes sub-millisecond time on warm Rust batches compared with live MySQL replication delivery and checkpoint writes.",
+        "7. **Work completed**: Each timed section forces complete row decoding into Arrow arrays, exports and inspects `ChangeSet` objects in Python, or replicates and commits all 10,000 MySQL transactions.",
         "",
-        "## Layer 1 — In-Memory Decode (`direct` vs `row_api` vs `full_then_select`)",
+        "## Layer 1: in-memory decode (`direct` vs `row_api` vs `full_then_select`)",
         "",
         "| Workload & Mode | Median Wall (ms) | Median CPU (ms) | Rows/s | Input MiB/s | Output MiB/s | Errors |",
         "|---|---:|---:|---:|---:|---:|---:|",
@@ -778,10 +778,10 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
         lines.append(
             f"| `{label}` | {ws:.3f} | {cs:.3f} | {d['rows_per_sec']:,.0f} | {d['input_mib_per_sec']:.2f} | {d['output_mib_per_sec']:.2f} | {d['errors']} |"
         )
-    _add_l1_row("W1 (32,768 rows, <=32B BLOB) — direct", w["W1"]["direct"])
-    _add_l1_row("W1 (32,768 rows, <=32B BLOB) — row_api DTO", w["W1"]["row_api"])
-    _add_l1_row("W2 (8,192 rows, <=2KB BLOB) — direct", w["W2"]["direct"])
-    _add_l1_row("W2 (8,192 rows, <=2KB BLOB) — row_api DTO", w["W2"]["row_api"])
+    _add_l1_row("W1 (32,768 rows, <=32B BLOB) - direct", w["W1"]["direct"])
+    _add_l1_row("W1 (32,768 rows, <=32B BLOB) - row_api DTO", w["W1"]["row_api"])
+    _add_l1_row("W2 (8,192 rows, <=2KB BLOB) - direct", w["W2"]["direct"])
+    _add_l1_row("W2 (8,192 rows, <=2KB BLOB) - row_api DTO", w["W2"]["row_api"])
     _add_l1_row("W3 single commit @1024", w["W3_sweep"]["W3_single"]["limit_1024"])
     _add_l1_row("W3 1,024 individual commits @64", w["W3_sweep"]["W3_individual"]["limit_64"])
     _add_l1_row("W3 1,024 individual commits @1", w["W3_sweep"]["W3_individual"]["limit_1"])
@@ -796,7 +796,7 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
     lines.extend(
         [
             "",
-            "## `perf_gate.py` 15-Pair Results (3 Warmups + 15 Interleaved Pairs)",
+            "## Paired comparison results (3 warmups and 15 interleaved pairs)",
             "",
             "| Gate Comparison (`base` -> `candidate`) | Median Ratio | 96.5% CI `[ratios[3], ratios[11]]` | `perf_gate.py` Verdict (Exit) |",
             "|---|---:|---|---|",
@@ -811,7 +811,7 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
     lines.extend(
         [
             "",
-            "## Layer 2 — Python Arrow C-Data Boundary (`export_all` + `gc.collect`)",
+            "## Layer 2: Python Arrow C Data Interface boundary (`export_all` + `gc.collect`)",
             "",
             "| Case | ChangeSets | Rows | Spans | Export+Inspect Median (ms) | Release+GC Median (ms) |",
             "|---|---:|---:|---:|---:|---:|",
@@ -825,14 +825,14 @@ def _write_results_markdown(report: dict[str, Any]) -> None:
     lines.extend(
         [
             "",
-            "## Layer 3 — Live MySQL 8.0 TLS Replay (8,192 Rows: Warm vs Cold Connect)",
+            "## Layer 3: live MySQL 8.0 TLS replay (8,192 rows, warm vs cold connect)",
             "",
-            f"- **Warm Direct `binarrow`**: median `{l3['warm_binarrow_direct_s']['p50']*1000:.2f} ms` (min `{l3['warm_binarrow_direct_s']['min']*1000:.2f}`, max `{l3['warm_binarrow_direct_s']['max']*1000:.2f}`)",
+            f"- **Warm direct `binarrow`**: median `{l3['warm_binarrow_direct_s']['p50']*1000:.2f} ms` (min `{l3['warm_binarrow_direct_s']['min']*1000:.2f}`, max `{l3['warm_binarrow_direct_s']['max']*1000:.2f}`)",
             f"- **Warm `mysql_common` Row API**: median `{l3['warm_mysql_common_row_api_s']['p50']*1000:.2f} ms`",
-            f"- **Cold Connect + Replay `binarrow` (separate series)**: median `{l3['cold_connect_binarrow_direct_s']['p50']*1000:.2f} ms`",
-            f"- **Cold Connect + Replay `mysql_common` Row API**: median `{l3['cold_connect_mysql_common_row_api_s']['p50']*1000:.2f} ms`",
+            f"- **Cold connect and replay `binarrow` (separate series)**: median `{l3['cold_connect_binarrow_direct_s']['p50']*1000:.2f} ms`",
+            f"- **Cold connect and replay `mysql_common` Row API**: median `{l3['cold_connect_mysql_common_row_api_s']['p50']*1000:.2f} ms`",
             "",
-            "## Layer 4 — Continuous Delivery (10,000 Individual Committed Txs, Single Monotonic Clock)",
+            "## Layer 4: continuous delivery (10,000 individual committed transactions, single monotonic clock)",
             "",
             "| Runner (10,000 committed txs, `BatchPolicy(tx=64, linger=5ms)`) | Tx/s | Commit->Deliver p50 / p99 (ms) | Commit->Save p50 / p99 (ms) | End-to-End Send->Save p50 / p99 (ms) | Errors |",
             "|---|---:|---:|---:|---:|---:|",

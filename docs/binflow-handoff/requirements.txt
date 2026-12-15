@@ -1,2 +1,0 @@
--r api/requirements-check.txt
--r validation/requirements.txt

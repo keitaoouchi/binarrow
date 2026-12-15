@@ -1,2 +1,0 @@
-pyarrow==26.0.1
-hypothesis==6.173.3
