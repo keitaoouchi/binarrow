@@ -4,9 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 19 * * *"
   workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: "Total duration in seconds for mutation fuzzing"
+        required: false
+        default: "900"
+        type: string
 
 jobs:
   rust-check:
@@ -46,8 +50,19 @@ jobs:
           (cd /tmp && /tmp/wheel-venv/bin/python -m mypy --strict -c "import binarrow, binarrow.checkpoint, binarrow.sinks")
           /tmp/wheel-venv/bin/python -m pytest tests/python -m "not live"
 
+  mutation-fuzz:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run mutation fuzzing
+        env:
+          BINARROW_FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '900' }}
+        run: cargo test --release -p binarrow-mysql --test b17_fuzz -- --ignored
+
   mysql-live-matrix:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -59,7 +74,8 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - run: |
-          python -m pip install maturin pytest pyarrow==26.0.1
-          maturin develop --release
-          BINARROW_FUZZ_SECONDS=900 cargo test --workspace -- --ignored
-          BINARROW_MYSQL_IMAGE=${{ matrix.mysql_image }} python -m pytest tests/python -m live
+          python -m pip install maturin
+          maturin build --release --out dist
+          python -m venv /tmp/live-venv
+          /tmp/live-venv/bin/python -m pip install dist/binarrow-*.whl pyarrow==26.0.1 pytest
+          BINARROW_MYSQL_IMAGE=${{ matrix.mysql_image }} /tmp/live-venv/bin/python -m pytest tests/python -m live
